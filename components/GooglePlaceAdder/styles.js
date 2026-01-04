@@ -1,0 +1,185 @@
+import { StyleSheet } from 'react-native';
+
+export default StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#1E1E1E',
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    backgroundColor: '#666',
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#333',
+  },
+  headerContent: {
+    flex: 1,
+    flexDirection: 'column',
+    minWidth: 0,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#FFF',
+    flexShrink: 1,
+  },
+  subtitle: {
+    fontSize: 14,
+    color: '#AAA',
+    marginTop: 2,
+  },
+  closeButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#2C2C2C',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: 12,
+  },
+  closeButtonText: {
+    fontSize: 18,
+    color: '#FFF',
+  },
+  contentWrapper: {
+    flex: 1,
+  },
+  content: {
+    flex: 1,
+  },
+  contentContainer: {
+    padding: 20,
+    paddingBottom: 80,
+  },
+  section: {
+    marginBottom: 24,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FFF',
+    marginBottom: 8,
+  },
+  infoText: {
+    fontSize: 14,
+    color: '#CCC',
+    marginBottom: 6,
+  },
+  typeContainer: {
+    flexDirection: 'row',
+    paddingVertical: 8,
+  },
+  typeOption: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#2C2C2C',
+    marginRight: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#444',
+  },
+  typeOptionIcon: {
+    fontSize: 16,
+    marginRight: 6,
+  },
+  typeOptionText: {
+    fontSize: 14,
+    color: '#FFF',
+  },
+  priorityType: {
+    borderWidth: 2,
+    borderColor: '#FFD700',
+  },
+  priorityBadge: {
+    fontSize: 12,
+    color: '#FFD700',
+    marginLeft: 4,
+  },
+  priorityHint: {
+    fontSize: 12,
+    color: '#AAA',
+    marginTop: 4,
+    fontStyle: 'italic',
+  },
+  addTypeButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#007AFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#007AFF',
+    marginLeft: 8,
+  },
+  addTypeButtonText: {
+    color: '#FFF',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: '#444',
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 16,
+    backgroundColor: '#2C2C2C',
+    color: '#FFF',
+  },
+  textArea: {
+    minHeight: 120,
+    textAlignVertical: 'top',
+  },
+  stickyActionButtons: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    backgroundColor: '#1E1E1E',
+    borderTopWidth: 1,
+    borderTopColor: '#333',
+  },
+  actionButton: {
+    flex: 1,
+    maxWidth: 120,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelButton: {
+    backgroundColor: '#2C2C2C',
+  },
+  saveButton: {
+    backgroundColor: '#007AFF',
+  },
+  saveButtonDisabled: {
+    backgroundColor: '#555',
+    opacity: 0.5,
+  },
+  actionButtonTextLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FFF',
+  },
+  actionButtonTextDisabled: {
+    color: '#999',
+  },
+});

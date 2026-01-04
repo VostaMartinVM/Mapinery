@@ -1,0 +1,228 @@
+import React, {useState, useEffect, useRef, useImperativeHandle, forwardRef} from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  FlatList,
+  ActivityIndicator,
+  Keyboard,
+} from "react-native";
+import {SafeAreaView} from "react-native-safe-area-context";
+import {searchPlaces, getPlaceDetails} from "../../utils/placesApi";
+import styles from "./styles";
+
+const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [selectedPlace, setSelectedPlace] = useState(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const searchTimeoutRef = useRef(null);
+  const initialMapRegionRef = useRef(mapRegion);
+  const inputRef = useRef(null);
+
+  // Expose blur method to parent
+  useImperativeHandle(ref, () => ({
+    blur: () => {
+      if (inputRef.current) {
+        inputRef.current.blur();
+      }
+    },
+  }));
+
+  useEffect(() => {
+    // Store initial map region to avoid re-searching when map moves
+    if (!initialMapRegionRef.current && mapRegion) {
+      initialMapRegionRef.current = mapRegion;
+    }
+  }, [mapRegion]);
+
+  useEffect(() => {
+    // Debounce search - only trigger on query change, not map region change
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
+    }
+
+    if (query.trim().length < 3) {
+      setResults([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    searchTimeoutRef.current = setTimeout(async () => {
+      try {
+        // Use initial map region or current one
+        const location =
+          initialMapRegionRef.current || mapRegion
+            ? {
+                latitude: (initialMapRegionRef.current || mapRegion).latitude,
+                longitude: (initialMapRegionRef.current || mapRegion).longitude,
+              }
+            : null;
+
+        const predictions = await searchPlaces(query, location);
+        setResults(predictions);
+      } catch (error) {
+        console.error("Search error:", error);
+        setResults([]);
+      } finally {
+        setLoading(false);
+      }
+    }, 500);
+
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
+  }, [query]); // Only depend on query, not mapRegion
+
+  const handlePlaceSelect = async (prediction) => {
+    if (loadingDetails) return; // Prevent multiple clicks
+
+    setLoadingDetails(true);
+    // Fill the search input with the selected place name
+    setQuery(prediction.description);
+    // Close the results
+    setIsFocused(false);
+    if (inputRef.current) {
+      inputRef.current.blur();
+    }
+
+    try {
+      const placeDetails = await getPlaceDetails(prediction.place_id);
+
+      if (placeDetails) {
+        setSelectedPlace(placeDetails);
+        setLoadingDetails(false); // Reset loading state
+        if (onPlaceSelect) {
+          onPlaceSelect(placeDetails);
+        }
+      } else {
+        alert("Could not load place details. Please try again.");
+        setLoadingDetails(false);
+      }
+    } catch (error) {
+      console.error("Error loading place details:", error);
+      alert("Error loading place details. Please try again.");
+      setLoadingDetails(false);
+    }
+  };
+
+  const renderItem = ({item}) => (
+    <TouchableOpacity
+      style={[styles.resultItem, loadingDetails && styles.resultItemDisabled]}
+      onPress={() => handlePlaceSelect(item)}
+      activeOpacity={0.7}
+      disabled={loadingDetails}
+    >
+      <View style={{flex: 1}}>
+        <Text 
+          style={styles.resultMainText}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+        >
+          {item.description}
+        </Text>
+        {item.structured_formatting?.secondary_text && (
+          <Text 
+            style={styles.resultSecondaryText}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
+            {item.structured_formatting.secondary_text}
+          </Text>
+        )}
+      </View>
+      {loadingDetails && (
+        <ActivityIndicator
+          size="small"
+          color="#2196F3"
+          style={styles.itemLoading}
+        />
+      )}
+    </TouchableOpacity>
+  );
+
+  const handleInputFocus = () => {
+    setIsFocused(true);
+  };
+
+  const handleInputBlur = () => {
+    setIsFocused(false);
+  };
+
+  const handleClose = () => {
+    setQuery("");
+    setIsFocused(false);
+    if (inputRef.current) {
+      inputRef.current.blur();
+    }
+    if (onClose) {
+      onClose();
+    }
+  };
+
+  return (
+    <View style={styles.container}>
+        <View style={styles.searchContainer}>
+          <View style={styles.inputWrapper}>
+            <TextInput
+              ref={inputRef}
+              style={styles.searchInput}
+              placeholder="Search for places..."
+              value={query}
+              onChangeText={setQuery}
+              onFocus={handleInputFocus}
+              onBlur={handleInputBlur}
+              placeholderTextColor="#666"
+            />
+            {query.length > 0 && (
+              <TouchableOpacity
+                style={styles.closeButton}
+                onPress={handleClose}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Text style={styles.closeButtonText}>✕</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+      {isFocused && loading && query.length >= 3 && (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator
+            size="small"
+            color="#2196F3"
+          />
+          <Text style={styles.loadingText}>Searching...</Text>
+        </View>
+      )}
+
+      {isFocused && !loading && results.length > 0 && (
+        <FlatList
+          data={results}
+          renderItem={renderItem}
+          keyExtractor={(item) => item.place_id}
+          style={styles.resultsList}
+          keyboardShouldPersistTaps="always"
+          removeClippedSubviews={false}
+          nestedScrollEnabled={true}
+          scrollEnabled={!loadingDetails}
+        />
+      )}
+
+      {isFocused && !loading && query.length >= 3 && results.length === 0 && (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyText}>No places found</Text>
+        </View>
+      )}
+    </View>
+  );
+});
+
+export default PlacesSearch;
+
