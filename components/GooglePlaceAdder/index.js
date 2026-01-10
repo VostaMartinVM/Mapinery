@@ -30,15 +30,11 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
     setFormData(prev => {
       const currentTypes = prev.types || [];
       if (!currentTypes.includes(typeKey)) {
-        // Adding a type
         const newTypes = [...currentTypes, typeKey];
-        // Auto-assign priority to first type if none is set
         const newPriorityType = !prev.priorityType ? typeKey : prev.priorityType;
         return { ...prev, types: newTypes, priorityType: newPriorityType };
       } else {
-        // Removing a type
         const newTypes = currentTypes.filter(t => t !== typeKey);
-        // Clear priority if the removed type was the priority type, or set to first remaining type
         const newPriorityType = prev.priorityType === typeKey ? (newTypes[0] || null) : prev.priorityType;
         return { ...prev, types: newTypes, priorityType: newPriorityType };
       }
@@ -199,7 +195,6 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
         visible={showTypeCreateModal}
         onClose={() => setShowTypeCreateModal(false)}
         onTypeCreated={(typeKey) => {
-          // Auto-select the newly created type
           if (!formData.types.includes(typeKey)) {
             handleToggleType(typeKey);
           }

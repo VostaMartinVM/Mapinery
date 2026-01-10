@@ -1,4 +1,3 @@
-// Load environment variables from .env file
 require("dotenv").config();
 
 module.exports = {
@@ -49,6 +48,8 @@ module.exports = {
     },
     web: {
       favicon: "./assets/favicon.png",
+      bundler: "metro",
+      output: "single",
     },
     plugins: [
       [

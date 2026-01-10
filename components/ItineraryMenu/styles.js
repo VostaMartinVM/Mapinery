@@ -189,7 +189,6 @@ export default StyleSheet.create({
     color: "#888",
     textAlign: "center",
   },
-  // Modal styles
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0, 0, 0, 0.7)",

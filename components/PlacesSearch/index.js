@@ -1,4 +1,10 @@
-import React, {useState, useEffect, useRef, useImperativeHandle, forwardRef} from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useImperativeHandle,
+  forwardRef,
+} from "react";
 import {
   View,
   Text,
@@ -7,6 +13,7 @@ import {
   FlatList,
   ActivityIndicator,
   Keyboard,
+  Platform,
 } from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {searchPlaces, getPlaceDetails} from "../../utils/placesApi";
@@ -23,7 +30,6 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
   const initialMapRegionRef = useRef(mapRegion);
   const inputRef = useRef(null);
 
-  // Expose blur method to parent
   useImperativeHandle(ref, () => ({
     blur: () => {
       if (inputRef.current) {
@@ -33,14 +39,12 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
   }));
 
   useEffect(() => {
-    // Store initial map region to avoid re-searching when map moves
     if (!initialMapRegionRef.current && mapRegion) {
       initialMapRegionRef.current = mapRegion;
     }
   }, [mapRegion]);
 
   useEffect(() => {
-    // Debounce search - only trigger on query change, not map region change
     if (searchTimeoutRef.current) {
       clearTimeout(searchTimeoutRef.current);
     }
@@ -54,7 +58,6 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
     setLoading(true);
     searchTimeoutRef.current = setTimeout(async () => {
       try {
-        // Use initial map region or current one
         const location =
           initialMapRegionRef.current || mapRegion
             ? {
@@ -84,12 +87,22 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
     if (loadingDetails) return; // Prevent multiple clicks
 
     setLoadingDetails(true);
-    // Fill the search input with the selected place name
     setQuery(prediction.description);
-    // Close the results
-    setIsFocused(false);
-    if (inputRef.current) {
-      inputRef.current.blur();
+
+    // On web, delay hiding results to ensure click completes
+    if (Platform.OS === "web") {
+      // Don't hide immediately - let click complete first
+      setTimeout(() => {
+        setIsFocused(false);
+        if (inputRef.current) {
+          inputRef.current.blur();
+        }
+      }, 100);
+    } else {
+      setIsFocused(false);
+      if (inputRef.current) {
+        inputRef.current.blur();
+      }
     }
 
     try {
@@ -112,47 +125,65 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
     }
   };
 
-  const renderItem = ({item}) => (
-    <TouchableOpacity
-      style={[styles.resultItem, loadingDetails && styles.resultItemDisabled]}
-      onPress={() => handlePlaceSelect(item)}
-      activeOpacity={0.7}
-      disabled={loadingDetails}
-    >
-      <View style={{flex: 1}}>
-        <Text 
-          style={styles.resultMainText}
-          numberOfLines={1}
-          ellipsizeMode="tail"
-        >
-          {item.description}
-        </Text>
-        {item.structured_formatting?.secondary_text && (
-          <Text 
-            style={styles.resultSecondaryText}
+  const renderItem = ({item}) => {
+    const handleClick = () => {
+      console.log("Item clicked:", item.description);
+      if (!loadingDetails) {
+        handlePlaceSelect(item);
+      }
+    };
+
+    return (
+      <TouchableOpacity
+        style={[styles.resultItem, loadingDetails && styles.resultItemDisabled]}
+        onPress={handleClick}
+        activeOpacity={0.7}
+        disabled={loadingDetails}
+      >
+        <View style={{flex: 1}}>
+          <Text
+            style={styles.resultMainText}
             numberOfLines={1}
             ellipsizeMode="tail"
           >
-            {item.structured_formatting.secondary_text}
+            {item.description}
           </Text>
+          {item.structured_formatting?.secondary_text && (
+            <Text
+              style={styles.resultSecondaryText}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {item.structured_formatting.secondary_text}
+            </Text>
+          )}
+        </View>
+        {loadingDetails && (
+          <ActivityIndicator
+            size="small"
+            color="#2196F3"
+            style={styles.itemLoading}
+          />
         )}
-      </View>
-      {loadingDetails && (
-        <ActivityIndicator
-          size="small"
-          color="#2196F3"
-          style={styles.itemLoading}
-        />
-      )}
-    </TouchableOpacity>
-  );
+      </TouchableOpacity>
+    );
+  };
 
   const handleInputFocus = () => {
     setIsFocused(true);
   };
 
   const handleInputBlur = () => {
-    setIsFocused(false);
+    // On web, delay hiding results slightly to allow clicks to complete
+    if (Platform.OS === "web") {
+      setTimeout(() => {
+        if (!loadingDetails) {
+          setIsFocused(false);
+        }
+      }, 150);
+    } else {
+      setIsFocused(false);
+    }
   };
 
   const handleClose = () => {
@@ -168,29 +199,29 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
 
   return (
     <View style={styles.container}>
-        <View style={styles.searchContainer}>
-          <View style={styles.inputWrapper}>
-            <TextInput
-              ref={inputRef}
-              style={styles.searchInput}
-              placeholder="Search for places..."
-              value={query}
-              onChangeText={setQuery}
-              onFocus={handleInputFocus}
-              onBlur={handleInputBlur}
-              placeholderTextColor="#666"
-            />
-            {query.length > 0 && (
-              <TouchableOpacity
-                style={styles.closeButton}
-                onPress={handleClose}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Text style={styles.closeButtonText}>✕</Text>
-              </TouchableOpacity>
-            )}
-          </View>
+      <View style={styles.searchContainer}>
+        <View style={styles.inputWrapper}>
+          <TextInput
+            ref={inputRef}
+            style={styles.searchInput}
+            placeholder="Search for places..."
+            value={query}
+            onChangeText={setQuery}
+            onFocus={handleInputFocus}
+            onBlur={handleInputBlur}
+            placeholderTextColor="#666"
+          />
+          {query.length > 0 && (
+            <TouchableOpacity
+              style={styles.closeButton}
+              onPress={handleClose}
+              hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
+            >
+              <Text style={styles.closeButtonText}>✕</Text>
+            </TouchableOpacity>
+          )}
         </View>
+      </View>
 
       {isFocused && loading && query.length >= 3 && (
         <View style={styles.loadingContainer}>
@@ -225,4 +256,3 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
 });
 
 export default PlacesSearch;
-

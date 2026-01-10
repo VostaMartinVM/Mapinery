@@ -26,12 +26,10 @@ export default function PlaceEditModal({ visible, place, onClose }) {
     if (place) {
       setName(place.name || '');
       setDescription(place.description || '');
-      // Support both old single type and new types array
       const types = place.types || (place.type ? [place.type] : ['other']);
       setSelectedTypes(types);
       setPriorityType(place.priorityType || place.type || types[0] || null);
     } else {
-      // Reset when place is null
       setName('');
       setDescription('');
       setSelectedTypes([]);
@@ -41,7 +39,6 @@ export default function PlaceEditModal({ visible, place, onClose }) {
 
   const allTypes = getAllTypes();
 
-  // Get the main type for header display
   const mainType = selectedTypes.length > 0 ? selectedTypes[0] : 'other';
   const mainTypeInfo = ((mainType && allTypes[mainType]) || allTypes.other || { color: '#95A5A6', icon: '📍', label: 'Other' });
   const safeMainTypeInfo = mainTypeInfo?.icon ? mainTypeInfo : { color: '#95A5A6', icon: '📍', label: 'Other' };
@@ -50,9 +47,7 @@ export default function PlaceEditModal({ visible, place, onClose }) {
     setSelectedTypes(prev => {
       const currentTypes = prev || [];
       if (!currentTypes.includes(typeKey)) {
-        // Adding a type
         const newTypes = [...currentTypes, typeKey];
-        // Auto-assign priority to first type if none is set (matches ItineraryMenu logic)
         setPriorityType(prevPriority => {
           if (!prevPriority) {
             return typeKey;
@@ -61,9 +56,7 @@ export default function PlaceEditModal({ visible, place, onClose }) {
         });
         return newTypes;
       } else {
-        // Removing a type
         const newTypes = currentTypes.filter(t => t !== typeKey);
-        // Clear priority if the removed type was the priority type, or set to first remaining type (matches ItineraryMenu logic)
         setPriorityType(prevPriority => {
           if (prevPriority === typeKey) {
             return newTypes.length > 0 ? newTypes[0] : null;
@@ -80,7 +73,6 @@ export default function PlaceEditModal({ visible, place, onClose }) {
   };
 
   const handleTypeCreated = (typeKey) => {
-    // Add the newly created type to selected types
     setSelectedTypes(prev => {
       if (!prev.includes(typeKey)) {
         return [...prev, typeKey];
@@ -95,17 +87,15 @@ export default function PlaceEditModal({ visible, place, onClose }) {
       return;
     }
     if (selectedTypes.length === 0) {
-      return; // Button is disabled, but just in case
+      return;
     }
     if (!priorityType || !selectedTypes.includes(priorityType)) {
-      // Auto-assign priority to first type if invalid
       const finalPriorityType = selectedTypes[0] || null;
       updatePlace(place.id, {
         name: name.trim(),
         description: description.trim(),
         types: selectedTypes,
         priorityType: finalPriorityType,
-        // Keep old type for backward compatibility
         type: finalPriorityType,
       });
     } else {
@@ -114,7 +104,6 @@ export default function PlaceEditModal({ visible, place, onClose }) {
         description: description.trim(),
         types: selectedTypes,
         priorityType: priorityType,
-        // Keep old type for backward compatibility
         type: priorityType,
       });
     }

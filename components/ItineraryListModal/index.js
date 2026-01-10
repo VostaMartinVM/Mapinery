@@ -1,4 +1,4 @@
-import React, {useState} from "react";
+import React, {useState, useEffect, useRef} from "react";
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   TextInput,
   ScrollView,
   Dimensions,
+  Animated,
 } from "react-native";
 import {useItineraries} from "../ItineraryContext";
 
@@ -57,10 +58,51 @@ export default function ItineraryListModal({visible, onClose}) {
     name: "",
     icon: ITINERARY_ICONS[0],
   });
+  
+  // Animation for modal content (overlay appears instantly, modal slides up)
+  const modalScale = useRef(new Animated.Value(0.8)).current;
+  const modalOpacity = useRef(new Animated.Value(0)).current;
+  const [renderModal, setRenderModal] = useState(false);
+  
+  useEffect(() => {
+    if (visible) {
+      // Start rendering modal (overlay appears instantly)
+      setRenderModal(true);
+      // Animate modal content (scale and fade in)
+      Animated.parallel([
+        Animated.spring(modalScale, {
+          toValue: 1,
+          useNativeDriver: true,
+          tension: 65,
+          friction: 11,
+        }),
+        Animated.timing(modalOpacity, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else if (renderModal) {
+      // Animate modal content out, then remove from render
+      Animated.parallel([
+        Animated.timing(modalScale, {
+          toValue: 0.8,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(modalOpacity, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        setRenderModal(false);
+      });
+    }
+  }, [visible, modalScale, modalOpacity, renderModal]);
 
   const handleSelect = (itinerary) => {
     if (isEditMode) {
-      // In edit mode, toggle selection
       const newSelected = new Set(selectedItineraries);
       if (newSelected.has(itinerary.id)) {
         newSelected.delete(itinerary.id);
@@ -69,7 +111,6 @@ export default function ItineraryListModal({visible, onClose}) {
       }
       setSelectedItineraries(newSelected);
     } else {
-      // In normal mode, select the itinerary
       setCurrentItinerary(itinerary.id);
       onClose();
     }
@@ -175,18 +216,32 @@ export default function ItineraryListModal({visible, onClose}) {
 
   return (
     <Modal
-      visible={visible}
-      animationType="slide"
+      visible={renderModal}
+      animationType="none"
       transparent={true}
       onRequestClose={onClose}
       presentationStyle="overFullScreen"
       statusBarTranslucent={true}
     >
       <View style={styles.overlayContainer}>
-        <TouchableOpacity
-          style={styles.overlay}
-          activeOpacity={1}
-          onPress={onClose}
+        {/* Overlay appears instantly without animation */}
+        {visible && (
+          <TouchableOpacity
+            style={styles.overlay}
+            activeOpacity={1}
+            onPress={onClose}
+          />
+        )}
+        {/* Modal content animates (scale and fade) */}
+        <Animated.View
+          style={[
+            styles.modalWrapper,
+            {
+              opacity: modalOpacity,
+              transform: [{ scale: modalScale }],
+            },
+          ]}
+          pointerEvents="box-none"
         >
           <TouchableOpacity
             style={styles.modal}
@@ -275,7 +330,6 @@ export default function ItineraryListModal({visible, onClose}) {
                   />
                 </View>
 
-                {/* Action Buttons at Bottom */}
                 <View style={styles.bottomActions}>
                   {isEditMode ? (
                     <>
@@ -333,7 +387,7 @@ export default function ItineraryListModal({visible, onClose}) {
               </>
             )}
           </TouchableOpacity>
-        </TouchableOpacity>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -346,10 +400,15 @@ const styles = StyleSheet.create({
     height: SCREEN_HEIGHT,
   },
   overlay: {
-    flex: 1,
-    width: "100%",
-    height: "100%",
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: "rgba(0, 0, 0, 0.7)",
+  },
+  modalWrapper: {
+    flex: 1,
     justifyContent: "center",
     alignItems: "center",
   },

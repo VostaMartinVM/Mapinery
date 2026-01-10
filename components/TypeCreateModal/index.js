@@ -31,16 +31,13 @@ export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
       return;
     }
 
-    // Generate a key from the type name (lowercase, replace spaces with underscores)
     const typeKey = typeName.trim().toLowerCase().replace(/\s+/g, '_');
 
-    // Check if type already exists
     if (allTypes[typeKey]) {
       Alert.alert('Error', 'A type with this name already exists');
       return;
     }
 
-    // Create the new type
     const newType = {
       label: typeName.trim(),
       icon: typeIcon || '📍',
@@ -49,12 +46,10 @@ export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
 
     addCustomType(typeKey, newType);
 
-    // Call the callback if provided (to select the newly created type)
     if (onTypeCreated) {
       onTypeCreated(typeKey);
     }
 
-    // Reset form
     setTypeName('');
     setTypeIcon('📍');
     setSelectedColor(COLOR_OPTIONS[0]);

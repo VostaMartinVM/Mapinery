@@ -1,0 +1,483 @@
+import React, {useState, useEffect, useRef, useCallback} from "react";
+import {View, Text, StyleSheet} from "react-native";
+import {GoogleMap, Marker, useJsApiLoader} from "@react-google-maps/api";
+import {MarkerClusterer} from "@googlemaps/markerclusterer";
+import * as Location from "expo-location";
+import {usePlaces} from "../PlaceContext";
+import {useItineraries} from "../ItineraryContext";
+import {useTypes} from "../TypeContext";
+import {useFilter} from "../FilterContext";
+import Constants from "expo-constants";
+
+const GOOGLE_MAPS_API_KEY =
+  typeof window !== "undefined" && window.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY
+    ? window.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY
+    : Constants.expoConfig?.extra?.googleMapsApiKey ||
+      process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ||
+      "";
+
+const containerStyle = {
+  width: "100%",
+  height: "100%",
+};
+
+// Static libraries array to prevent LoadScript re-render warning
+const LIBRARIES = ["places"];
+
+export default function MapViewWeb({
+  onMarkerPress,
+  onRegionChange,
+  initialRegion,
+  onMapPress,
+  onPoiClick,
+  mapRegion,
+}) {
+  const {places: allPlaces, selectedPlace} = usePlaces();
+  const {currentItineraryId} = useItineraries();
+  const {getAllTypes} = useTypes();
+  const {selectedFilter} = useFilter();
+  const allTypes = getAllTypes();
+
+  let places = currentItineraryId
+    ? allPlaces.filter((place) => place.itineraryId === currentItineraryId)
+    : [];
+
+  if (selectedFilter !== "all") {
+    places = places.filter((place) => {
+      const placeTypes = place.types || (place.type ? [place.type] : ["other"]);
+      return placeTypes.includes(selectedFilter);
+    });
+  }
+
+  const validPlaces = places.filter(
+    (place) => place.latitude != null && place.longitude != null
+  );
+
+  const mapRef = useRef(null);
+  const markersRef = useRef([]);
+  const clustererRef = useRef(null);
+  const isProgrammaticUpdateRef = useRef(false);
+  const [center, setCenter] = useState({
+    lat: initialRegion?.latitude || 37.78825,
+    lng: initialRegion?.longitude || -122.4324,
+  });
+  const [zoom, setZoom] = useState(13);
+  const [userLocation, setUserLocation] = useState(null);
+
+  const {isLoaded, loadError} = useJsApiLoader({
+    id: "google-map-script",
+    googleMapsApiKey: GOOGLE_MAPS_API_KEY,
+    libraries: LIBRARIES,
+  });
+
+  useEffect(() => {
+    if (loadError) {
+      console.error("Google Maps API load error:", loadError);
+    }
+    console.log("MapViewWeb - API Key available:", !!GOOGLE_MAPS_API_KEY);
+    console.log("MapViewWeb - Maps loaded:", isLoaded);
+  }, [isLoaded, loadError]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        let {status} = await Location.requestForegroundPermissionsAsync();
+        if (status === "granted") {
+          let currentLocation = await Location.getCurrentPositionAsync({});
+          const {latitude, longitude} = currentLocation.coords;
+          setCenter({lat: latitude, lng: longitude});
+          setUserLocation({lat: latitude, lng: longitude});
+        }
+      } catch (error) {
+        console.log("Error getting location:", error);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (mapRegion && mapRegion.latitude && mapRegion.longitude) {
+      // Mark that we're doing a programmatic update to prevent infinite loop
+      isProgrammaticUpdateRef.current = true;
+      setCenter({
+        lat: mapRegion.latitude,
+        lng: mapRegion.longitude,
+      });
+      if (mapRef.current) {
+        mapRef.current.panTo({
+          lat: mapRegion.latitude,
+          lng: mapRegion.longitude,
+        });
+      }
+      // Reset flag after a short delay to allow panTo to complete
+      setTimeout(() => {
+        isProgrammaticUpdateRef.current = false;
+      }, 100);
+    }
+  }, [mapRegion]);
+
+
+  const clickListenerRef = useRef(null);
+  const onPoiClickRef = useRef(onPoiClick);
+  const onMapPressRef = useRef(onMapPress);
+
+  // Update refs when callbacks change
+  useEffect(() => {
+    onPoiClickRef.current = onPoiClick;
+    onMapPressRef.current = onMapPress;
+  }, [onPoiClick, onMapPress]);
+
+  const onLoad = useCallback((map) => {
+    mapRef.current = map;
+    
+    // Remove existing listener if any
+    if (clickListenerRef.current && typeof window !== "undefined" && window.google && window.google.maps) {
+      window.google.maps.event.removeListener(clickListenerRef.current);
+      clickListenerRef.current = null;
+    }
+    
+    // Attach click listener directly to map to intercept POI clicks
+    // This allows us to detect event.placeId when clicking on POIs
+    // The onClick prop from @react-google-maps/api doesn't expose placeId, so we need a direct listener
+    // Use refs to access latest callbacks without recreating listener
+    if (map && typeof window !== "undefined" && window.google && window.google.maps) {
+      clickListenerRef.current = window.google.maps.event.addListener(map, 'click', (event) => {
+        console.log('Map click event:', { placeId: event.placeId, latLng: event.latLng });
+        
+        if (event.placeId && onPoiClickRef.current) {
+          // This is a POI click - prevent default popup
+          console.log('POI clicked, placeId:', event.placeId);
+          
+          if (event.stop && typeof event.stop === 'function') {
+            event.stop();
+          }
+          
+          const coordinate = {
+            latitude: event.latLng.lat(),
+            longitude: event.latLng.lng(),
+          };
+          
+          // Trigger onPoiClick with the placeId directly
+          // handlePoiClick will get full details and show the add-to-itinerary dialogue
+          onPoiClickRef.current(coordinate, event.placeId);
+        } else if (!event.placeId && onMapPressRef.current && event.latLng) {
+          // Regular map click (not on POI)
+          onMapPressRef.current({
+            latitude: event.latLng.lat(),
+            longitude: event.latLng.lng(),
+          });
+        }
+      });
+    }
+  }, []);
+
+  const onUnmount = useCallback(() => {
+    // Clean up click listener
+    if (clickListenerRef.current && typeof window !== "undefined" && window.google && window.google.maps) {
+      window.google.maps.event.removeListener(clickListenerRef.current);
+      clickListenerRef.current = null;
+    }
+    mapRef.current = null;
+  }, []);
+
+  const handleBoundsChanged = useCallback(() => {
+    // Skip if we're in the middle of a programmatic update to prevent infinite loop
+    if (isProgrammaticUpdateRef.current) {
+      return;
+    }
+    if (mapRef.current && onRegionChange) {
+      const bounds = mapRef.current.getBounds();
+      const center = mapRef.current.getCenter();
+      if (bounds && center) {
+        const ne = bounds.getNorthEast();
+        const sw = bounds.getSouthWest();
+        const newRegion = {
+          latitude: center.lat(),
+          longitude: center.lng(),
+          latitudeDelta: Math.abs(ne.lat() - sw.lat()),
+          longitudeDelta: Math.abs(ne.lng() - sw.lng()),
+        };
+        onRegionChange(newRegion);
+      }
+    }
+  }, [onRegionChange]);
+
+  // Helper function to create custom marker icon as SVG data URL
+  const createMarkerIcon = useCallback((color, icon, isSelected = false) => {
+    const borderColor = isSelected ? "#FFD700" : "#FFFFFF";
+    const borderWidth = isSelected ? 2.5 : 1.5;
+    const size = 30;
+
+    const svg = `
+      <svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="${size / 2}" cy="${size / 2}" r="${
+      size / 2 - borderWidth / 2
+    }" 
+                fill="${color}" 
+                stroke="${borderColor}" 
+                stroke-width="${borderWidth}"/>
+        <text x="50%" y="50%" 
+              text-anchor="middle" 
+              dominant-baseline="central" 
+              font-size="16">${icon}</text>
+      </svg>
+    `;
+
+    const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
+      svg
+    )}`;
+
+    // Create icon object - Google Maps API should be loaded when this is called
+    // since we only render markers when isLoaded is true
+    if (typeof window !== "undefined" && window.google && window.google.maps) {
+      return {
+        url: iconUrl,
+        scaledSize: new window.google.maps.Size(size, size),
+        anchor: new window.google.maps.Point(size / 2, size / 2),
+      };
+    }
+
+    // Fallback - should not happen since we check isLoaded before rendering
+    return iconUrl;
+  }, []);
+
+  // Helper function to create cluster icon (matching native version)
+  const createClusterIcon = useCallback((count) => {
+    const displayCount = count > 99 ? "99+" : count.toString();
+    const size = 30;
+    const borderWidth = 1.5;
+    const backgroundColor = "#007AFF";
+    const borderColor = "#FFFFFF";
+    const textColor = "#FFFFFF";
+
+    const svg = `
+      <svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <filter id="shadow-${count}" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur in="SourceAlpha" stdDeviation="2"/>
+            <feOffset dx="0" dy="2" result="offsetblur"/>
+            <feComponentTransfer>
+              <feFuncA type="linear" slope="0.4"/>
+            </feComponentTransfer>
+            <feMerge>
+              <feMergeNode/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
+        </defs>
+        <circle cx="${size / 2}" cy="${size / 2}" r="${
+      size / 2 - borderWidth / 2
+    }" 
+                fill="${backgroundColor}" 
+                stroke="${borderColor}" 
+                stroke-width="${borderWidth}"
+                filter="url(#shadow-${count})"/>
+        <text x="50%" y="50%" 
+              text-anchor="middle" 
+              dominant-baseline="central" 
+              font-size="12" 
+              font-weight="bold"
+              fill="${textColor}">${displayCount}</text>
+      </svg>
+    `;
+
+    const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
+      svg
+    )}`;
+
+    // Create icon object for cluster
+    if (typeof window !== "undefined" && window.google && window.google.maps) {
+      return {
+        url: iconUrl,
+        scaledSize: new window.google.maps.Size(size, size),
+        anchor: new window.google.maps.Point(size / 2, size / 2),
+      };
+    }
+
+    return iconUrl;
+  }, []);
+
+  // Setup clustering - matching native version
+  useEffect(() => {
+    if (
+      !isLoaded ||
+      !mapRef.current ||
+      validPlaces.length === 0 ||
+      !window.google
+    )
+      return;
+
+    // Clear existing
+    if (clustererRef.current) {
+      clustererRef.current.clearMarkers();
+      clustererRef.current = null;
+    }
+    markersRef.current.forEach((m) => m.setMap(null));
+    markersRef.current = [];
+
+    // Create markers
+    const markers = validPlaces.map((place) => {
+      const placeTypes = place.types || (place.type ? [place.type] : ["other"]);
+      const displayType =
+        selectedFilter === "all"
+          ? place.priorityType || placeTypes[0]
+          : selectedFilter;
+      const placeType = (displayType && allTypes[displayType]) ||
+        allTypes.other || {color: "#95A5A6", icon: "📍"};
+      const isSelected = selectedPlace?.id === place.id;
+      const marker = new window.google.maps.Marker({
+        position: {lat: Number(place.latitude), lng: Number(place.longitude)},
+        icon: createMarkerIcon(
+          placeType.color || "#95A5A6",
+          placeType.icon || "📍",
+          isSelected
+        ),
+      });
+      marker.addListener("click", () => onMarkerPress?.(place));
+      markersRef.current.push(marker);
+      return marker;
+    });
+
+    // Custom renderer for clusters (matching native blue circle)
+    const renderer = {
+      render: ({count, position, markers: clusterMarkers}) => {
+        const clusterCount = count || clusterMarkers?.length || 0;
+        if (!position || clusterCount < 2) return null;
+
+        const icon = createClusterIcon(clusterCount);
+        return new window.google.maps.Marker({
+          position: position || clusterMarkers?.[0]?.position,
+          icon,
+          label: {
+            text: clusterCount > 99 ? "99+" : clusterCount.toString(),
+            color: "#FFFFFF",
+            fontSize: "12px",
+            fontWeight: "bold",
+          },
+          zIndex: Number(window.google.maps.Marker.MAX_ZINDEX) + clusterCount,
+        });
+      },
+    };
+
+    // Create clusterer
+    if (MarkerClusterer) {
+      clustererRef.current = new MarkerClusterer({
+        map: mapRef.current,
+        markers,
+        renderer,
+      });
+    }
+
+    return () => {
+      markersRef.current.forEach((m) => m.setMap(null));
+      markersRef.current = [];
+      clustererRef.current?.clearMarkers();
+      clustererRef.current = null;
+    };
+  }, [
+    isLoaded,
+    validPlaces,
+    selectedFilter,
+    selectedPlace,
+    allTypes,
+    createMarkerIcon,
+    createClusterIcon,
+    onMarkerPress,
+  ]);
+
+  if (loadError) {
+    return (
+      <View
+        style={[
+          containerStyle,
+          {
+            justifyContent: "center",
+            alignItems: "center",
+            backgroundColor: "#212121",
+          },
+        ]}
+      >
+        <Text style={{color: "#fff", textAlign: "center", padding: 20}}>
+          Error loading Google Maps: {loadError.message || "Unknown error"}
+        </Text>
+      </View>
+    );
+  }
+
+  if (!isLoaded || !GOOGLE_MAPS_API_KEY) {
+    return (
+      <View
+        style={[
+          containerStyle,
+          {
+            justifyContent: "center",
+            alignItems: "center",
+            backgroundColor: "#212121",
+          },
+        ]}
+      >
+        <Text style={{color: "#fff"}}>
+          {!GOOGLE_MAPS_API_KEY
+            ? "Google Maps API key not configured"
+            : "Loading map..."}
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={containerStyle}>
+      <GoogleMap
+        mapContainerStyle={containerStyle}
+        center={center}
+        zoom={zoom}
+        onLoad={onLoad}
+        onUnmount={onUnmount}
+        onBoundsChanged={handleBoundsChanged}
+        options={{
+          styles: [
+            {
+              featureType: "poi",
+              elementType: "geometry",
+              stylers: [{visibility: "on"}],
+            },
+            {
+              featureType: "poi",
+              elementType: "labels",
+              stylers: [{visibility: "on"}],
+            },
+            {
+              stylers: [
+                {saturation: -100},
+                {gamma: 0.8},
+                {lightness: 4},
+                {invert_lightness: false},
+              ],
+            },
+          ],
+          disableDefaultUI: true,
+          zoomControl: false,
+          mapTypeControl: false,
+          streetViewControl: false,
+          fullscreenControl: false,
+          rotateControl: false,
+          scaleControl: false,
+          clickableIcons: true, // Enable POI clicks so we can intercept them and show our add-to-itinerary dialogue
+        }}
+      >
+        {userLocation && (
+          <Marker
+            position={userLocation}
+            icon={{
+              path: "M 0,0 m -5,0 a 5,5 0 1,0 10,0 a 5,5 0 1,0 -10,0",
+              fillColor: "#4285F4",
+              fillOpacity: 1,
+              strokeColor: "#fff",
+              strokeWeight: 2,
+              scale: 1,
+            }}
+          />
+        )}
+      </GoogleMap>
+    </View>
+  );
+}

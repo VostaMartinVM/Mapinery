@@ -161,7 +161,6 @@ export default StyleSheet.create({
   actionButtonText: {
     fontSize: 20,
   },
-  // Edit mode styles
   titleInput: {
     fontSize: 18,
     fontWeight: '600',

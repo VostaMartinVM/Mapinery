@@ -35,7 +35,6 @@ export default function AddPlaceButton({mapRegion, onClose, visible = false}) {
       return;
     }
 
-    // Use current map center or get user location
     let latitude, longitude;
     if (mapRegion && mapRegion.latitude && mapRegion.longitude) {
       latitude = mapRegion.latitude;

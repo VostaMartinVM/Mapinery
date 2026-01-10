@@ -1,34 +1,79 @@
-import React, { useState, useCallback, useRef } from 'react';
-import { View, StatusBar, TouchableOpacity, Text, Dimensions } from 'react-native';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { ItineraryProvider, useItineraries } from './components/ItineraryContext';
-import { TypeProvider } from './components/TypeContext';
-import { FilterProvider } from './components/FilterContext';
-import { PlaceProvider, usePlaces } from './components/PlaceContext';
-import MapViewComponent from './components/MapView';
-import PlaceDetail from './components/PlaceDetail';
-import PlacesSearch from './components/PlacesSearch';
-import GooglePlaceAdder from './components/GooglePlaceAdder';
-import ItineraryMenu from './components/ItineraryMenu';
-import ItineraryButton from './components/ItineraryButton';
-import { findNearbyPlaces, getPlaceDetails } from './utils/placesApi';
-import styles from './App/styles';
+import React, {useState, useCallback, useRef, useEffect} from "react";
+import {
+  View,
+  StatusBar,
+  TouchableOpacity,
+  Text,
+  Dimensions,
+  Animated,
+} from "react-native";
+import {GestureHandlerRootView} from "react-native-gesture-handler";
+import {SafeAreaProvider} from "react-native-safe-area-context";
+import {ItineraryProvider, useItineraries} from "./components/ItineraryContext";
+import {TypeProvider, useTypes} from "./components/TypeContext";
+import {FilterProvider} from "./components/FilterContext";
+import {PlaceProvider, usePlaces} from "./components/PlaceContext";
+import MapViewComponent from "./components/MapView";
+import PlaceDetail from "./components/PlaceDetail";
+import PlacesSearch from "./components/PlacesSearch";
+import GooglePlaceAdder from "./components/GooglePlaceAdder";
+import ItineraryMenu from "./components/ItineraryMenu";
+import ItineraryButton from "./components/ItineraryButton";
+import LocationButton from "./components/LocationButton";
+import ErrorBoundary from "./components/ErrorBoundary";
+import * as Location from "expo-location";
+import {findNearbyPlaces, getPlaceDetails} from "./utils/placesApi";
+import styles from "./App/styles";
 
 function AppContent() {
-  const { places: allPlaces, migratePlacesToItinerary } = usePlaces();
-  const { currentItineraryId, itineraries } = useItineraries();
-  const places = allPlaces.filter(place => place.itineraryId === currentItineraryId);
+  const placesContext = usePlaces();
+  const itinerariesContext = useItineraries();
+  useTypes();
+
+  const allPlaces = placesContext?.places || [];
+  const migratePlacesToItinerary = placesContext?.migratePlacesToItinerary;
+  const currentItineraryId = itinerariesContext?.currentItineraryId;
+  const itineraries = itinerariesContext?.itineraries || [];
+  const places = React.useMemo(() => {
+    try {
+      if (!allPlaces || !Array.isArray(allPlaces) || !currentItineraryId)
+        return [];
+      return allPlaces.filter(
+        (place) => place && place.itineraryId === currentItineraryId
+      );
+    } catch (error) {
+      console.error("Error filtering places:", error);
+      return [];
+    }
+  }, [allPlaces, currentItineraryId]);
+
   const migrationDoneRef = React.useRef(false);
 
-  // Migrate places without itineraryId to the first itinerary (backward compatibility)
   React.useEffect(() => {
-    if (!migrationDoneRef.current && itineraries.length > 0 && allPlaces.length > 0) {
-      const hasUnassignedPlaces = allPlaces.some(place => !place.itineraryId);
-      if (hasUnassignedPlaces && migratePlacesToItinerary) {
-        migratePlacesToItinerary(itineraries[0].id);
-        migrationDoneRef.current = true;
+    try {
+      if (
+        !migrationDoneRef.current &&
+        itineraries &&
+        Array.isArray(itineraries) &&
+        itineraries.length > 0 &&
+        allPlaces &&
+        Array.isArray(allPlaces) &&
+        allPlaces.length > 0
+      ) {
+        const hasUnassignedPlaces = allPlaces.some(
+          (place) => place && !place.itineraryId
+        );
+        if (
+          hasUnassignedPlaces &&
+          migratePlacesToItinerary &&
+          itineraries[0]?.id
+        ) {
+          migratePlacesToItinerary(itineraries[0].id);
+          migrationDoneRef.current = true;
+        }
       }
+    } catch (error) {
+      console.error("Error in migration effect:", error);
     }
   }, [itineraries, allPlaces, migratePlacesToItinerary]);
   const [selectedPlace, setSelectedPlace] = useState(null);
@@ -36,9 +81,64 @@ function AppContent() {
   const [showSearch, setShowSearch] = useState(false);
   const [selectedGooglePlace, setSelectedGooglePlace] = useState(null);
   const [showItineraryMenu, setShowItineraryMenu] = useState(false);
-  const screenHeight = Dimensions.get('window').height;
+  const [renderItineraryMenu, setRenderItineraryMenu] = useState(false);
+  const [renderGooglePlaceMenu, setRenderGooglePlaceMenu] = useState(false);
+  const screenHeight = Dimensions.get("window").height;
+  
+  // Animation values for menu containers (overlays appear instantly, no animation)
+  const menuTranslateY = useRef(new Animated.Value(screenHeight * 0.65)).current;
+  const googlePlaceMenuTranslateY = useRef(new Animated.Value(screenHeight * 0.65)).current;
+  
+  // Handle itinerary menu animation
+  useEffect(() => {
+    if (showItineraryMenu) {
+      // Start rendering the menu (overlay appears instantly)
+      setRenderItineraryMenu(true);
+      // Menu slides up with animation
+      Animated.spring(menuTranslateY, {
+        toValue: 0,
+        useNativeDriver: true,
+        tension: 65,
+        friction: 11,
+      }).start();
+    } else if (renderItineraryMenu) {
+      // When closing, overlay disappears instantly (handled by conditional render)
+      // Only animate menu container down, then remove from render
+      Animated.timing(menuTranslateY, {
+        toValue: screenHeight * 0.65,
+        duration: 250,
+        useNativeDriver: true,
+      }).start(() => {
+        setRenderItineraryMenu(false);
+      });
+    }
+  }, [showItineraryMenu, screenHeight, menuTranslateY, renderItineraryMenu]);
+  
+  // Handle GooglePlaceAdder menu animation
+  useEffect(() => {
+    if (selectedGooglePlace) {
+      // Start rendering the menu (overlay appears instantly)
+      setRenderGooglePlaceMenu(true);
+      // Menu slides up with animation
+      Animated.spring(googlePlaceMenuTranslateY, {
+        toValue: 0,
+        useNativeDriver: true,
+        tension: 65,
+        friction: 11,
+      }).start();
+    } else if (renderGooglePlaceMenu) {
+      // When closing, overlay disappears instantly (handled by conditional render)
+      // Only animate menu container down, then remove from render
+      Animated.timing(googlePlaceMenuTranslateY, {
+        toValue: screenHeight * 0.65,
+        duration: 250,
+        useNativeDriver: true,
+      }).start(() => {
+        setRenderGooglePlaceMenu(false);
+      });
+    }
+  }, [selectedGooglePlace, screenHeight, googlePlaceMenuTranslateY, renderGooglePlaceMenu]);
 
-  // Handle marker press - opens place details in itinerary menu
   const handleMarkerPress = useCallback((place) => {
     setSelectedPlace(place);
     setShowItineraryMenu(true);
@@ -52,33 +152,27 @@ function AppContent() {
     }
   }, []);
 
-  // Handle place selection from list - shows place details and animates map
   const handlePlaceSelect = useCallback((place) => {
     if (!place || !place.latitude || !place.longitude) {
       return;
     }
-    
-    // Set selected place and show menu first
+
     setSelectedPlace(place);
     setShowItineraryMenu(true);
-    
-    // Then move map to the place location
+
     const newRegion = {
       latitude: Number(place.latitude),
       longitude: Number(place.longitude),
       latitudeDelta: 0.01,
       longitudeDelta: 0.01,
     };
-    
-    // Set map region - this will trigger the useEffect in MapView
+
     setMapRegion(newRegion);
   }, []);
 
-  // Handle close detail - closes place detail and shows list
   const handleCloseDetail = useCallback(() => {
     setSelectedPlace(null);
   }, []);
-
 
   const handleRegionChange = useCallback((region) => {
     setMapRegion(region);
@@ -86,93 +180,86 @@ function AppContent() {
 
   const searchInputRef = useRef(null);
 
-  // TODO: Handle map press - should detect if clicked on existing place or find new Google Place
-  const handleMapPress = useCallback(async (coordinate, placeId = null) => {
-    // Blur search input when map is pressed
-    if (searchInputRef.current) {
-      searchInputRef.current.blur();
-    }
-    // Check if clicked on existing place marker (within tolerance)
-    // If yes, show its details
-    // If no, try to find Google Place at that location
-    // If found and exists in itinerary, show details
-    // If found and not in itinerary, show add dialog
-  }, [places]);
-
-  // Handle POI click - find the place and trigger add flow (same as search)
-  const handlePoiClick = useCallback(async (coordinate, placeId = null) => {
-    // Blur search input when POI is clicked
-    if (searchInputRef.current) {
-      searchInputRef.current.blur();
-    }
-
-    try {
-      let placeDetails = null;
-      
-      // If we have a placeId (though onPoiClick usually doesn't provide it), use it directly
-      if (placeId) {
-        placeDetails = await getPlaceDetails(placeId);
-      } else {
-        // Otherwise, use nearby search to find the place at this coordinate
-        placeDetails = await findNearbyPlaces(coordinate.latitude, coordinate.longitude, 50);
+  const handlePlaceSearchSelect = useCallback(
+    (googlePlace) => {
+      if (googlePlace.geometry?.location) {
+        setMapRegion({
+          latitude: googlePlace.geometry.location.lat,
+          longitude: googlePlace.geometry.location.lng,
+          latitudeDelta: 0.01,
+          longitudeDelta: 0.01,
+        });
       }
 
-      if (placeDetails) {
-        // Use the same flow as search - this will check if place exists and show add dialog or details
-        handlePlaceSearchSelect(placeDetails);
+      const existingPlace = places.find(
+        (place) =>
+          place.googlePlaceId === googlePlace.place_id ||
+          (Math.abs(place.latitude - googlePlace.geometry.location.lat) <
+            0.0001 &&
+            Math.abs(place.longitude - googlePlace.geometry.location.lng) <
+              0.0001)
+      );
+
+      if (existingPlace) {
+        setSelectedPlace(existingPlace);
+        setShowItineraryMenu(true);
       } else {
-        // Could not find place details - might want to show an error or just ignore
-        console.log('Could not find place details for POI at:', coordinate);
+        setSelectedGooglePlace(googlePlace);
       }
-    } catch (error) {
-      console.error('Error handling POI click:', error);
-    }
-  }, [handlePlaceSearchSelect]);
+    },
+    [places]
+  );
 
-  // Handle place selection from search - check if exists, show details or add dialog
-  const handlePlaceSearchSelect = useCallback((googlePlace) => {
-    // Move map to the place location first
-    if (googlePlace.geometry?.location) {
-      setMapRegion({
-        latitude: googlePlace.geometry.location.lat,
-        longitude: googlePlace.geometry.location.lng,
-        latitudeDelta: 0.01,
-        longitudeDelta: 0.01,
-      });
-    }
-    
-    // Check if place already exists in itinerary (by googlePlaceId or coordinates)
-    const existingPlace = places.find(place => 
-      place.googlePlaceId === googlePlace.place_id ||
-      (Math.abs(place.latitude - googlePlace.geometry.location.lat) < 0.0001 &&
-       Math.abs(place.longitude - googlePlace.geometry.location.lng) < 0.0001)
-    );
-    
-    if (existingPlace) {
-      // Place already exists, show its details
-      setSelectedPlace(existingPlace);
-      setShowItineraryMenu(true);
-    } else {
-      // New place, show add dialog
-      setSelectedGooglePlace(googlePlace);
-    }
-  }, [places]);
+  const handleMapPress = useCallback(
+    async (coordinate, placeId = null) => {
+      if (searchInputRef.current) {
+        searchInputRef.current.blur();
+      }
+    },
+    [places]
+  );
 
-  // Handle close search - hide search overlay
+  const handlePoiClick = useCallback(
+    async (coordinate, placeId = null) => {
+      if (searchInputRef.current) {
+        searchInputRef.current.blur();
+      }
+
+      try {
+        let placeDetails = null;
+
+        if (placeId) {
+          placeDetails = await getPlaceDetails(placeId);
+        } else {
+          placeDetails = await findNearbyPlaces(
+            coordinate.latitude,
+            coordinate.longitude,
+            50
+          );
+        }
+
+        if (placeDetails) {
+          handlePlaceSearchSelect(placeDetails);
+        } else {
+          console.log("Could not find place details for POI at:", coordinate);
+        }
+      } catch (error) {
+        console.error("Error handling POI click:", error);
+      }
+    },
+    [handlePlaceSearchSelect]
+  );
+
   const handleCloseSearch = useCallback(() => {
     setShowSearch(false);
   }, []);
 
-  // Handle close Google Place - hide add place dialog
   const handleCloseGooglePlace = useCallback(() => {
     setSelectedGooglePlace(null);
   }, []);
 
-  // Handle Google Place added - close add dialog, don't show place details
   const handleGooglePlaceAdded = useCallback((place) => {
     setSelectedGooglePlace(null);
-    // Don't open place details, just close the dialog
-    // Animate map to the new place location
     if (place.latitude && place.longitude) {
       setMapRegion({
         latitude: place.latitude,
@@ -183,94 +270,179 @@ function AppContent() {
     }
   }, []);
 
+  const handleGoToMyLocation = useCallback(async () => {
+    try {
+      let {status} = await Location.requestForegroundPermissionsAsync();
+      if (status === "granted") {
+        let currentLocation = await Location.getCurrentPositionAsync({});
+        const {latitude, longitude} = currentLocation.coords;
+        setMapRegion({
+          latitude,
+          longitude,
+          latitudeDelta: 0.01,
+          longitudeDelta: 0.01,
+        });
+      } else {
+        console.warn("Location permission not granted");
+      }
+    } catch (error) {
+      console.error("Error getting location:", error);
+    }
+  }, []);
+  const isLoading = placesContext?.isLoading || itinerariesContext?.isLoading;
 
+  if (isLoading) {
+    return (
+      <View
+        style={[
+          styles.mapContainer,
+          {justifyContent: "center", alignItems: "center"},
+        ]}
+      >
+        <StatusBar barStyle="light-content" />
+        <Text style={{color: "#fff", fontSize: 18}}>Loading Mapinery...</Text>
+      </View>
+    );
+  }
 
   return (
     <>
       <StatusBar barStyle="light-content" />
-          <View style={styles.mapContainer}>
-            <MapViewComponent 
-              onMarkerPress={handleMarkerPress} 
-              onRegionChange={handleRegionChange}
-              initialRegion={mapRegion}
-              onMapPress={handleMapPress}
-              onPoiClick={handlePoiClick}
-              mapRegion={mapRegion}
-            />
-            <PlacesSearch
-              ref={searchInputRef}
-              onPlaceSelect={handlePlaceSearchSelect}
-              onClose={handleCloseSearch}
-              mapRegion={mapRegion}
-            />
-            {/* Itinerary Button - Opens the itinerary menu */}
-            <ItineraryButton
-              onPress={() => {
-                setShowItineraryMenu(true);
-              }}
-            />
-            
+      <View style={styles.mapContainer}>
+        <MapViewComponent
+          onMarkerPress={handleMarkerPress}
+          onRegionChange={handleRegionChange}
+          initialRegion={mapRegion}
+          onMapPress={handleMapPress}
+          onPoiClick={handlePoiClick}
+          mapRegion={mapRegion}
+        />
+        <PlacesSearch
+          ref={searchInputRef}
+          onPlaceSelect={handlePlaceSearchSelect}
+          onClose={handleCloseSearch}
+          mapRegion={mapRegion}
+        />
+        <LocationButton onPress={handleGoToMyLocation} />
+
+        <ItineraryButton
+          onPress={() => {
+            setShowItineraryMenu(true);
+          }}
+        />
+
+        {renderItineraryMenu && (
+          <>
+            {/* Overlay appears instantly when opening, disappears instantly when closing */}
             {showItineraryMenu && (
-              <>
-                <TouchableOpacity
-                  style={styles.itineraryMenuOverlay}
-                  activeOpacity={1}
-                  onPress={() => {
+              <TouchableOpacity
+                style={styles.itineraryMenuOverlay}
+                activeOpacity={1}
+                onPress={() => {
+                  setShowItineraryMenu(false);
+                  setSelectedPlace(null);
+                }}
+              />
+            )}
+            {/* Menu container slides up with animation */}
+            <Animated.View
+              style={[
+                styles.itineraryMenuContainer,
+                {
+                  transform: [{ translateY: menuTranslateY }],
+                },
+              ]}
+            >
+              {selectedPlace ? (
+                <PlaceDetail
+                  place={selectedPlace}
+                  onClose={handleCloseDetail}
+                />
+              ) : (
+                <ItineraryMenu
+                  onPlaceSelect={handlePlaceSelect}
+                  onClose={() => {
                     setShowItineraryMenu(false);
                     setSelectedPlace(null);
                   }}
+                  mapRegion={mapRegion}
                 />
-                <View style={styles.itineraryMenuContainer}>
-                  {selectedPlace ? (
-                    <PlaceDetail place={selectedPlace} onClose={handleCloseDetail} />
-                  ) : (
-                    <ItineraryMenu 
-                      onPlaceSelect={handlePlaceSelect}
-                      onClose={() => {
-                        setShowItineraryMenu(false);
-                        setSelectedPlace(null);
-                      }}
-                      mapRegion={mapRegion}
-                    />
-                  )}
-                </View>
-              </>
-            )}
+              )}
+            </Animated.View>
+          </>
+        )}
+        {renderGooglePlaceMenu && (
+          <>
+            {/* Overlay appears instantly when opening, disappears instantly when closing */}
             {selectedGooglePlace && (
-              <>
-                <TouchableOpacity
-                  style={styles.itineraryMenuOverlay}
-                  activeOpacity={1}
-                  onPress={handleCloseGooglePlace}
-                />
-                <View style={styles.itineraryMenuContainer}>
-                  <GooglePlaceAdder
-                    googlePlace={selectedGooglePlace}
-                    onClose={handleCloseGooglePlace}
-                    onAdd={handleGooglePlaceAdded}
-                  />
-                </View>
-              </>
+              <TouchableOpacity
+                style={styles.itineraryMenuOverlay}
+                activeOpacity={1}
+                onPress={handleCloseGooglePlace}
+              />
             )}
-          </View>
+            {/* Menu container slides up with animation */}
+            <Animated.View
+              style={[
+                styles.itineraryMenuContainer,
+                {
+                  transform: [{ translateY: googlePlaceMenuTranslateY }],
+                },
+              ]}
+            >
+              {selectedGooglePlace && (
+                <GooglePlaceAdder
+                  googlePlace={selectedGooglePlace}
+                  onClose={handleCloseGooglePlace}
+                  onAdd={handleGooglePlaceAdded}
+                />
+              )}
+            </Animated.View>
+          </>
+        )}
+      </View>
     </>
   );
 }
 
 export default function App() {
+  React.useEffect(() => {
+    if (typeof ErrorUtils !== "undefined") {
+      const errorHandler = (error, isFatal) => {
+        console.error("Global error:", error, "Fatal:", isFatal);
+      };
+
+      const originalErrorHandler = ErrorUtils.getGlobalHandler();
+      ErrorUtils.setGlobalHandler((error, isFatal) => {
+        errorHandler(error, isFatal);
+        if (originalErrorHandler) {
+          originalErrorHandler(error, isFatal);
+        }
+      });
+
+      return () => {
+        if (originalErrorHandler) {
+          ErrorUtils.setGlobalHandler(originalErrorHandler);
+        }
+      };
+    }
+  }, []);
+
   return (
-    <GestureHandlerRootView style={styles.container}>
-      <SafeAreaProvider>
-        <ItineraryProvider>
-          <TypeProvider>
-            <FilterProvider>
-              <PlaceProvider>
-                <AppContent />
-              </PlaceProvider>
-            </FilterProvider>
-          </TypeProvider>
-        </ItineraryProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <ErrorBoundary>
+      <GestureHandlerRootView style={styles.container}>
+        <SafeAreaProvider>
+          <ItineraryProvider>
+            <TypeProvider>
+              <FilterProvider>
+                <PlaceProvider>
+                  <AppContent />
+                </PlaceProvider>
+              </FilterProvider>
+            </TypeProvider>
+          </ItineraryProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    </ErrorBoundary>
   );
 }

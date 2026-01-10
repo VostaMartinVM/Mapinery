@@ -30,12 +30,10 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
     priorityType: null,
   });
   
-  // Filter places for current itinerary - only show places that belong to this itinerary
   const places = allPlaces.filter(place => place.itineraryId === currentItineraryId);
   const currentItinerary = itineraries.find(it => it.id === currentItineraryId);
   const currentIndex = itineraries.findIndex(it => it.id === currentItineraryId);
 
-  // Filter places by selected type - support both old single type and new types array
   const filteredPlaces =
     selectedFilter === "all"
       ? places
@@ -49,7 +47,6 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
   };
 
   const handleGestureEvent = (event) => {
-    // Track swipe start
     const { translationX } = event.nativeEvent;
     if (Math.abs(translationX) < 10) {
       swipeStartX.current = translationX;
@@ -59,14 +56,12 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
   const handleGestureStateChange = (event) => {
     if (event.nativeEvent.state === State.END || event.nativeEvent.state === State.CANCELLED) {
       const { translationX } = event.nativeEvent;
-      const threshold = SCREEN_WIDTH * 0.25; // 25% of screen width
+      const threshold = SCREEN_WIDTH * 0.25;
       
       if (Math.abs(translationX) > threshold) {
         if (translationX > 0 && currentIndex > 0) {
-          // Swipe right - go to previous itinerary
           setCurrentItinerary(itineraries[currentIndex - 1].id);
         } else if (translationX < 0 && currentIndex < itineraries.length - 1) {
-          // Swipe left - go to next itinerary
           setCurrentItinerary(itineraries[currentIndex + 1].id);
         }
       }
@@ -85,7 +80,6 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
 
   const handlePlaceToggle = (placeId) => {
     if (!isEditMode) {
-      // In normal mode, select the place
       const place = filteredPlaces.find(p => p.id === placeId);
       if (place && onPlaceSelect) {
         onPlaceSelect(place);
@@ -93,7 +87,6 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
       return;
     }
 
-    // In edit mode, toggle selection
     const newSelected = new Set(selectedPlaces);
     if (newSelected.has(placeId)) {
       newSelected.delete(placeId);
@@ -139,7 +132,6 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
       return;
     }
 
-    // Use current map center or get user location
     let latitude, longitude;
     if (mapRegion && mapRegion.latitude && mapRegion.longitude) {
       latitude = mapRegion.latitude;
@@ -160,7 +152,6 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
       description: formData.description.trim(),
       types: formData.types,
       priorityType: formData.priorityType || formData.types[0],
-      // Keep old type for backward compatibility
       type: formData.priorityType || formData.types[0],
       latitude,
       longitude,
@@ -174,15 +165,11 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
     setFormData(prev => {
       const currentTypes = prev.types || [];
       if (!currentTypes.includes(typeKey)) {
-        // Adding a type
         const newTypes = [...currentTypes, typeKey];
-        // Auto-assign priority to first type if none is set
         const newPriorityType = !prev.priorityType ? typeKey : prev.priorityType;
         return { ...prev, types: newTypes, priorityType: newPriorityType };
       } else {
-        // Removing a type
         const newTypes = currentTypes.filter(t => t !== typeKey);
-        // Clear priority if the removed type was the priority type, or set to first remaining type
         const newPriorityType = prev.priorityType === typeKey ? (newTypes[0] || null) : prev.priorityType;
         return { ...prev, types: newTypes, priorityType: newPriorityType };
       }
@@ -194,7 +181,6 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
   };
 
   const renderPlaceItem = ({item}) => {
-    // Support both old single type and new types array - use first type for display
     const placeTypes = item.types || (item.type ? [item.type] : ['other']);
     const mainType = placeTypes[0];
     const placeType = (mainType && allTypes[mainType]) || allTypes.other || { color: '#95A5A6', icon: '📍', label: 'Other' };
@@ -269,7 +255,6 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
           </View>
         </PanGestureHandler>
 
-        {/* Filter Bar */}
         <View style={styles.filterContainer}>
           <ScrollView
             horizontal
@@ -320,7 +305,6 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
           </ScrollView>
         </View>
 
-        {/* Places List */}
         {filteredPlaces.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyText}>No places yet</Text>
@@ -343,7 +327,6 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
         )}
       </View>
 
-      {/* Add Place Modal */}
       <Modal
         visible={showAddModal}
         animationType="slide"
@@ -446,7 +429,6 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
         visible={showTypeCreateModal}
         onClose={() => setShowTypeCreateModal(false)}
         onTypeCreated={(typeKey) => {
-          // Auto-select the newly created type
           if (!formData.types.includes(typeKey)) {
             handleToggleType(typeKey);
           }

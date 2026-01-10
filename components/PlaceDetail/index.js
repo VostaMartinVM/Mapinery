@@ -19,16 +19,12 @@ export default function PlaceDetail({ place, onClose }) {
 
   if (!place) return null;
 
-  // Get the latest place data from context to ensure updates are reflected
   const currentPlace = places.find(p => p.id === place.id) || place;
 
-  // Support both old single type and new types array
   const placeTypes = currentPlace.types || (currentPlace.type ? [currentPlace.type] : ['other']);
-  // Use priorityType if available, otherwise fall back to first type or old 'type' field
   const currentPriorityType = currentPlace.priorityType || currentPlace.type || placeTypes[0] || 'other';
   const placeType = (currentPriorityType && allTypes[currentPriorityType]) || allTypes.other || { color: '#95A5A6', icon: '📍', label: 'Other' };
 
-  // Initialize edit form when entering edit mode
   useEffect(() => {
     if (isEditMode) {
       setName(currentPlace.name || '');
@@ -38,11 +34,9 @@ export default function PlaceDetail({ place, onClose }) {
     }
   }, [isEditMode, currentPlace]);
 
-  // Get the priority type for header display
   const displayPriorityType = isEditMode ? (priorityType || selectedTypes[0] || 'other') : currentPriorityType;
   const displayTypeInfo = (displayPriorityType && allTypes[displayPriorityType]) || allTypes.other || { color: '#95A5A6', icon: '📍', label: 'Other' };
 
-  // Format date for display
   const formatDate = (dateString) => {
     if (!dateString) return '';
     try {
@@ -70,7 +64,6 @@ export default function PlaceDetail({ place, onClose }) {
 
   const handleCancel = () => {
     setIsEditMode(false);
-    // Reset form
     setName(currentPlace.name || '');
     setDescription(currentPlace.description || '');
     setSelectedTypes(currentPlace.types || (currentPlace.type ? [currentPlace.type] : ['other']));
@@ -83,17 +76,15 @@ export default function PlaceDetail({ place, onClose }) {
       return;
     }
     if (selectedTypes.length === 0) {
-      return; // Button is disabled, but just in case
+      return;
     }
     if (!priorityType || !selectedTypes.includes(priorityType)) {
-      // Auto-assign priority to first type if invalid
       const finalPriorityType = selectedTypes[0] || null;
       updatePlace(currentPlace.id, {
         name: name.trim(),
         description: description.trim(),
         types: selectedTypes,
         priorityType: finalPriorityType,
-        // Keep old type for backward compatibility
         type: finalPriorityType,
       });
     } else {
@@ -102,7 +93,6 @@ export default function PlaceDetail({ place, onClose }) {
         description: description.trim(),
         types: selectedTypes,
         priorityType: priorityType,
-        // Keep old type for backward compatibility
         type: priorityType,
       });
     }
@@ -113,9 +103,7 @@ export default function PlaceDetail({ place, onClose }) {
     setSelectedTypes(prev => {
       const currentTypes = prev || [];
       if (!currentTypes.includes(typeKey)) {
-        // Adding a type
         const newTypes = [...currentTypes, typeKey];
-        // Auto-assign priority to first type if none is set (matches ItineraryMenu logic)
         setPriorityType(prevPriority => {
           if (!prevPriority) {
             return typeKey;
@@ -124,9 +112,7 @@ export default function PlaceDetail({ place, onClose }) {
         });
         return newTypes;
       } else {
-        // Removing a type
         const newTypes = currentTypes.filter(t => t !== typeKey);
-        // Clear priority if the removed type was the priority type, or set to first remaining type (matches ItineraryMenu logic)
         setPriorityType(prevPriority => {
           if (prevPriority === typeKey) {
             return newTypes.length > 0 ? newTypes[0] : null;
@@ -143,7 +129,6 @@ export default function PlaceDetail({ place, onClose }) {
   };
 
   const handleTypeCreated = (typeKey) => {
-    // Add the newly created type to selected types
     setSelectedTypes(prev => {
       if (!prev.includes(typeKey)) {
         return [...prev, typeKey];
@@ -343,7 +328,6 @@ export default function PlaceDetail({ place, onClose }) {
                     onPress={() => {
                       const url = `https://www.google.com/maps/search/?api=1&query=${currentPlace.latitude},${currentPlace.longitude}&query_place_id=${currentPlace.googlePlaceId}`;
                       Linking.openURL(url).catch(() => {
-                        // Fallback if place_id doesn't work
                         const fallbackUrl = `https://www.google.com/maps/search/?api=1&query=${currentPlace.latitude},${currentPlace.longitude}`;
                         Linking.openURL(fallbackUrl).catch(err => {
                           Alert.alert('Error', 'Could not open Google Maps');
