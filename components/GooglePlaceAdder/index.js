@@ -15,6 +15,7 @@ import styles from './styles';
 
 export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
   const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
   const [formData, setFormData] = useState({
     description: '',
     types: [],
@@ -45,42 +46,62 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
     setFormData(prev => ({ ...prev, priorityType: typeKey }));
   };
 
-  const handleAddPlace = () => {
-    if (!googlePlace) return;
+  const handleAddPlace = async () => {
+    if (!googlePlace || isAdding) return;
 
     if (!formData.types || formData.types.length === 0) {
-      return; // Button is disabled, but just in case
+      Alert.alert('Error', 'Please select at least one type for this place.');
+      return;
     }
+
+    if (!currentItineraryId) {
+      Alert.alert('Error', 'Please select or create an itinerary first before adding places.');
+      return;
+    }
+
+    // Validate coordinates
+    const lat = googlePlace.geometry?.location?.lat;
+    const lng = googlePlace.geometry?.location?.lng;
+    if (!lat || !lng || lat === 0 || lng === 0) {
+      Alert.alert('Error', 'Invalid location data. Please try selecting the place again.');
+      return;
+    }
+
+    setIsAdding(true);
 
     const newPlace = {
       name: googlePlace.name || 'Unnamed Place',
       description: formData.description.trim(),
-      latitude: googlePlace.geometry?.location?.lat || 0,
-      longitude: googlePlace.geometry?.location?.lng || 0,
+      latitude: lat,
+      longitude: lng,
       types: formData.types,
       priorityType: formData.priorityType || formData.types[0],
       type: formData.priorityType || formData.types[0], // For backward compatibility
       googlePlaceId: googlePlace.place_id,
       googlePlaceData: {
-        address: googlePlace.formatted_address,
-        rating: googlePlace.rating,
-        phone: googlePlace.formatted_phone_number,
-        website: googlePlace.website,
-        types: googlePlace.types,
+        ...(googlePlace.formatted_address && { address: googlePlace.formatted_address }),
+        ...(googlePlace.rating !== undefined && { rating: googlePlace.rating }),
+        ...(googlePlace.formatted_phone_number && { phone: googlePlace.formatted_phone_number }),
+        ...(googlePlace.website && { website: googlePlace.website }),
+        ...(googlePlace.types && { types: googlePlace.types }),
       },
     };
 
-    addPlace(newPlace, currentItineraryId).then((addedPlace) => {
+    try {
+      const addedPlace = await addPlace(newPlace, currentItineraryId);
       if (addedPlace && onAdd) {
         onAdd(addedPlace);
       }
       if (onClose) {
         onClose();
       }
-    }).catch((error) => {
+    } catch (error) {
       console.error('Error adding place:', error);
-      Alert.alert('Error', 'Failed to add place. Please try again.');
-    });
+      const errorMessage = error?.message || 'Failed to add place. Please try again.';
+      Alert.alert('Error', errorMessage);
+    } finally {
+      setIsAdding(false);
+    }
   };
 
   if (!googlePlace) return null;
@@ -178,16 +199,20 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
           <TouchableOpacity
             style={[
               styles.actionButton,
-              (!formData.types || formData.types.length === 0) ? styles.saveButtonDisabled : styles.saveButton
+              (!formData.types || formData.types.length === 0 || isAdding || !currentItineraryId) 
+                ? styles.saveButtonDisabled 
+                : styles.saveButton
             ]}
             onPress={handleAddPlace}
-            disabled={!formData.types || formData.types.length === 0}
-            activeOpacity={(!formData.types || formData.types.length === 0) ? 1 : 0.7}
+            disabled={!formData.types || formData.types.length === 0 || isAdding || !currentItineraryId}
+            activeOpacity={(!formData.types || formData.types.length === 0 || isAdding || !currentItineraryId) ? 1 : 0.7}
           >
             <Text style={[
               styles.actionButtonTextLabel,
-              (!formData.types || formData.types.length === 0) && styles.actionButtonTextDisabled
-            ]}>Add to Itinerary</Text>
+              (!formData.types || formData.types.length === 0 || isAdding || !currentItineraryId) && styles.actionButtonTextDisabled
+            ]}>
+              {isAdding ? 'Adding...' : 'Add to Itinerary'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>

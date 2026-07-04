@@ -35,6 +35,11 @@ export default function AddPlaceButton({mapRegion, onClose, visible = false}) {
       return;
     }
 
+    if (!currentItineraryId) {
+      alert("Please select or create an itinerary first before adding places.");
+      return;
+    }
+
     let latitude, longitude;
     if (mapRegion && mapRegion.latitude && mapRegion.longitude) {
       latitude = mapRegion.latitude;
@@ -52,18 +57,24 @@ export default function AddPlaceButton({mapRegion, onClose, visible = false}) {
       }
     }
 
-    addPlace({
-      name: formData.name.trim(),
-      description: formData.description.trim(),
-      type: formData.type,
-      latitude,
-      longitude,
-    }, currentItineraryId);
+    try {
+      await addPlace({
+        name: formData.name.trim(),
+        description: formData.description.trim(),
+        type: formData.type,
+        latitude,
+        longitude,
+      }, currentItineraryId);
 
-    setFormData({name: "", description: "", type: "restaurant"});
-    setModalVisible(false);
-    if (onClose) {
-      onClose();
+      setFormData({name: "", description: "", type: "restaurant"});
+      setModalVisible(false);
+      if (onClose) {
+        onClose();
+      }
+    } catch (error) {
+      console.error('Error adding place:', error);
+      const errorMessage = error?.message || 'Failed to add place. Please try again.';
+      alert(errorMessage);
     }
   };
 

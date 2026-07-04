@@ -77,8 +77,9 @@ export const PlaceProvider = ({children}) => {
   const addPlace = async (place, itineraryId = null) => {
     const finalItineraryId = itineraryId || place.itineraryId;
     if (!finalItineraryId) {
+      const error = new Error("Cannot add place without itineraryId. Please select or create an itinerary first.");
       console.error("Cannot add place without itineraryId");
-      return null;
+      throw error;
     }
 
     const newPlace = {

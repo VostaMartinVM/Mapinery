@@ -132,6 +132,11 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
       return;
     }
 
+    if (!currentItineraryId) {
+      Alert.alert('Error', 'Please select or create an itinerary first before adding places.');
+      return;
+    }
+
     let latitude, longitude;
     if (mapRegion && mapRegion.latitude && mapRegion.longitude) {
       latitude = mapRegion.latitude;
@@ -147,18 +152,24 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
       }
     }
 
-    addPlace({
-      name: formData.name.trim(),
-      description: formData.description.trim(),
-      types: formData.types,
-      priorityType: formData.priorityType || formData.types[0],
-      type: formData.priorityType || formData.types[0],
-      latitude,
-      longitude,
-    }, currentItineraryId);
+    try {
+      await addPlace({
+        name: formData.name.trim(),
+        description: formData.description.trim(),
+        types: formData.types,
+        priorityType: formData.priorityType || formData.types[0],
+        type: formData.priorityType || formData.types[0],
+        latitude,
+        longitude,
+      }, currentItineraryId);
 
-    setFormData({ name: "", description: "", types: [], priorityType: null });
-    setShowAddModal(false);
+      setFormData({ name: "", description: "", types: [], priorityType: null });
+      setShowAddModal(false);
+    } catch (error) {
+      console.error('Error adding place:', error);
+      const errorMessage = error?.message || 'Failed to add place. Please try again.';
+      Alert.alert('Error', errorMessage);
+    }
   };
 
   const handleToggleType = (typeKey) => {

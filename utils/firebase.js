@@ -17,6 +17,30 @@ let app;
 let db;
 let isInitialized = false;
 
+// Utility function to remove undefined values from objects (recursively)
+// Firestore doesn't allow undefined values
+const removeUndefined = (obj) => {
+  if (obj === null || obj === undefined) {
+    return null;
+  }
+  
+  if (Array.isArray(obj)) {
+    return obj.map(item => removeUndefined(item));
+  }
+  
+  if (typeof obj === 'object' && obj.constructor === Object) {
+    const cleaned = {};
+    for (const [key, value] of Object.entries(obj)) {
+      if (value !== undefined) {
+        cleaned[key] = removeUndefined(value);
+      }
+    }
+    return cleaned;
+  }
+  
+  return obj;
+};
+
 try {
   if (firebaseConfig.apiKey && firebaseConfig.projectId) {
     app = initializeApp(firebaseConfig);
@@ -78,11 +102,14 @@ export const firestoreService = {
       throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
     }
     try {
-      const docRef = doc(db, collectionName, docId);
-      await setDoc(docRef, {
+      // Remove undefined values before saving (Firestore doesn't allow undefined)
+      const cleanedData = removeUndefined({
         ...data,
         updatedAt: new Date().toISOString(),
-      }, { merge: true });
+      });
+      
+      const docRef = doc(db, collectionName, docId);
+      await setDoc(docRef, cleanedData, { merge: true });
       return { id: docId, ...data };
     } catch (error) {
       console.error(`Error setting document in ${collectionName}:`, error);

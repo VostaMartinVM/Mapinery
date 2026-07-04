@@ -24,26 +24,37 @@ export default function MapTapHandler({ coordinate, onClose, onAdd }) {
   const { getAllTypes } = useTypes();
   const allTypes = getAllTypes();
 
-  const handleAddPlace = () => {
+  const handleAddPlace = async () => {
     if (!formData.name.trim()) {
       Alert.alert('Error', 'Please enter a place name');
       return;
     }
 
-    const newPlace = addPlace({
-      name: formData.name.trim(),
-      description: formData.description.trim(),
-      type: formData.type,
-      latitude: coordinate.latitude,
-      longitude: coordinate.longitude,
-    }, currentItineraryId);
-
-    setModalVisible(false);
-    if (onAdd) {
-      onAdd(newPlace);
+    if (!currentItineraryId) {
+      Alert.alert('Error', 'Please select or create an itinerary first before adding places.');
+      return;
     }
-    if (onClose) {
-      onClose();
+
+    try {
+      const newPlace = await addPlace({
+        name: formData.name.trim(),
+        description: formData.description.trim(),
+        type: formData.type,
+        latitude: coordinate.latitude,
+        longitude: coordinate.longitude,
+      }, currentItineraryId);
+
+      setModalVisible(false);
+      if (onAdd && newPlace) {
+        onAdd(newPlace);
+      }
+      if (onClose) {
+        onClose();
+      }
+    } catch (error) {
+      console.error('Error adding place:', error);
+      const errorMessage = error?.message || 'Failed to add place. Please try again.';
+      Alert.alert('Error', errorMessage);
     }
   };
 

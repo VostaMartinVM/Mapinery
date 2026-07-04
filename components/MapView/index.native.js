@@ -189,16 +189,25 @@ export default function MapViewComponent({
     })();
   }, []);
 
+  const isProgrammaticUpdateRef = useRef(false);
+
   useEffect(() => {
     if (mapRegion) {
+      isProgrammaticUpdateRef.current = true;
       setRegion(mapRegion);
       if (mapRef.current) {
         mapRef.current.animateToRegion(mapRegion, 1000);
       }
+      setTimeout(() => {
+        isProgrammaticUpdateRef.current = false;
+      }, 1000);
     }
   }, [mapRegion]);
 
   const handleRegionChangeComplete = (newRegion) => {
+    if (isProgrammaticUpdateRef.current) {
+      return;
+    }
     setRegion(newRegion);
     if (onRegionChange) {
       onRegionChange(newRegion);

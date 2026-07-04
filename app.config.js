@@ -3,7 +3,7 @@ require("dotenv").config();
 module.exports = {
   expo: {
     extra: {
-      googleMapsApiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "",
+      googleMapsApiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
       eas: {
         projectId: "979db577-c4ad-4fe7-b31d-13cacb93f8ea",
       },
@@ -24,7 +24,7 @@ module.exports = {
       bundleIdentifier: "com.mapinery.app",
       supportsTablet: true,
       config: {
-        googleMapsApiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "",
+        googleMapsApiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
       },
       infoPlist: {
         NSLocationWhenInUseUsageDescription:
@@ -34,6 +34,7 @@ module.exports = {
       },
     },
     android: {
+      package: "com.mapinery.app",
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
         backgroundColor: "#ffffff",
@@ -41,7 +42,7 @@ module.exports = {
       edgeToEdgeEnabled: true,
       config: {
         googleMaps: {
-          apiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "",
+          apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
         },
       },
       permissions: ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"],

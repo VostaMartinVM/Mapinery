@@ -10,10 +10,10 @@ import {useFilter} from "../FilterContext";
 import Constants from "expo-constants";
 
 const GOOGLE_MAPS_API_KEY =
-  typeof window !== "undefined" && window.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY
-    ? window.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY
+  typeof window !== "undefined" && window.EXPO_PUBLIC_FIREBASE_API_KEY
+    ? window.EXPO_PUBLIC_FIREBASE_API_KEY
     : Constants.expoConfig?.extra?.googleMapsApiKey ||
-      process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ||
+      process.env.EXPO_PUBLIC_FIREBASE_API_KEY ||
       "";
 
 const containerStyle = {
@@ -50,7 +50,7 @@ export default function MapViewWeb({
   }
 
   const validPlaces = places.filter(
-    (place) => place.latitude != null && place.longitude != null
+    (place) => place.latitude != null && place.longitude != null,
   );
 
   const mapRef = useRef(null);
@@ -115,7 +115,6 @@ export default function MapViewWeb({
     }
   }, [mapRegion]);
 
-
   const clickListenerRef = useRef(null);
   const onPoiClickRef = useRef(onPoiClick);
   const onMapPressRef = useRef(onMapPress);
@@ -128,58 +127,80 @@ export default function MapViewWeb({
 
   const onLoad = useCallback((map) => {
     mapRef.current = map;
-    
+
     // Remove existing listener if any
-    if (clickListenerRef.current && typeof window !== "undefined" && window.google && window.google.maps) {
+    if (
+      clickListenerRef.current &&
+      typeof window !== "undefined" &&
+      window.google &&
+      window.google.maps
+    ) {
       window.google.maps.event.removeListener(clickListenerRef.current);
       clickListenerRef.current = null;
     }
-    
+
     // Attach click listener directly to map to intercept POI clicks
     // This allows us to detect event.placeId when clicking on POIs
     // The onClick prop from @react-google-maps/api doesn't expose placeId, so we need a direct listener
     // Use refs to access latest callbacks without recreating listener
-    if (map && typeof window !== "undefined" && window.google && window.google.maps) {
-      clickListenerRef.current = window.google.maps.event.addListener(map, 'click', (event) => {
-        console.log('Map click event:', { placeId: event.placeId, latLng: event.latLng });
-        
-        if (event.placeId && onPoiClickRef.current) {
-          // This is a POI click - prevent default popup
-          console.log('POI clicked, placeId:', event.placeId);
-          
-          if (event.stop && typeof event.stop === 'function') {
-            event.stop();
-          }
-          
-          const coordinate = {
-            latitude: event.latLng.lat(),
-            longitude: event.latLng.lng(),
-          };
-          
-          // Trigger onPoiClick with the placeId directly
-          // handlePoiClick will get full details and show the add-to-itinerary dialogue
-          onPoiClickRef.current(coordinate, event.placeId);
-        } else if (!event.placeId && onMapPressRef.current && event.latLng) {
-          // Regular map click (not on POI)
-          onMapPressRef.current({
-            latitude: event.latLng.lat(),
-            longitude: event.latLng.lng(),
+    if (
+      map &&
+      typeof window !== "undefined" &&
+      window.google &&
+      window.google.maps
+    ) {
+      clickListenerRef.current = window.google.maps.event.addListener(
+        map,
+        "click",
+        (event) => {
+          console.log("Map click event:", {
+            placeId: event.placeId,
+            latLng: event.latLng,
           });
-        }
-      });
+
+          if (event.placeId && onPoiClickRef.current) {
+            // This is a POI click - prevent default popup
+            console.log("POI clicked, placeId:", event.placeId);
+
+            if (event.stop && typeof event.stop === "function") {
+              event.stop();
+            }
+
+            const coordinate = {
+              latitude: event.latLng.lat(),
+              longitude: event.latLng.lng(),
+            };
+
+            // Trigger onPoiClick with the placeId directly
+            // handlePoiClick will get full details and show the add-to-itinerary dialogue
+            onPoiClickRef.current(coordinate, event.placeId);
+          } else if (!event.placeId && onMapPressRef.current && event.latLng) {
+            // Regular map click (not on POI)
+            onMapPressRef.current({
+              latitude: event.latLng.lat(),
+              longitude: event.latLng.lng(),
+            });
+          }
+        },
+      );
     }
   }, []);
 
   const onUnmount = useCallback(() => {
     // Clean up click listener
-    if (clickListenerRef.current && typeof window !== "undefined" && window.google && window.google.maps) {
+    if (
+      clickListenerRef.current &&
+      typeof window !== "undefined" &&
+      window.google &&
+      window.google.maps
+    ) {
       window.google.maps.event.removeListener(clickListenerRef.current);
       clickListenerRef.current = null;
     }
     mapRef.current = null;
   }, []);
 
-  const handleBoundsChanged = useCallback(() => {
+  const handleIdle = useCallback(() => {
     // Skip if we're in the middle of a programmatic update to prevent infinite loop
     if (isProgrammaticUpdateRef.current) {
       return;
@@ -210,8 +231,8 @@ export default function MapViewWeb({
     const svg = `
       <svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
         <circle cx="${size / 2}" cy="${size / 2}" r="${
-      size / 2 - borderWidth / 2
-    }" 
+          size / 2 - borderWidth / 2
+        }" 
                 fill="${color}" 
                 stroke="${borderColor}" 
                 stroke-width="${borderWidth}"/>
@@ -223,7 +244,7 @@ export default function MapViewWeb({
     `;
 
     const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
-      svg
+      svg,
     )}`;
 
     // Create icon object - Google Maps API should be loaded when this is called
@@ -265,8 +286,8 @@ export default function MapViewWeb({
           </filter>
         </defs>
         <circle cx="${size / 2}" cy="${size / 2}" r="${
-      size / 2 - borderWidth / 2
-    }" 
+          size / 2 - borderWidth / 2
+        }" 
                 fill="${backgroundColor}" 
                 stroke="${borderColor}" 
                 stroke-width="${borderWidth}"
@@ -281,7 +302,7 @@ export default function MapViewWeb({
     `;
 
     const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
-      svg
+      svg,
     )}`;
 
     // Create icon object for cluster
@@ -329,7 +350,7 @@ export default function MapViewWeb({
         icon: createMarkerIcon(
           placeType.color || "#95A5A6",
           placeType.icon || "📍",
-          isSelected
+          isSelected,
         ),
       });
       marker.addListener("click", () => onMarkerPress?.(place));
@@ -432,7 +453,7 @@ export default function MapViewWeb({
         zoom={zoom}
         onLoad={onLoad}
         onUnmount={onUnmount}
-        onBoundsChanged={handleBoundsChanged}
+        onIdle={handleIdle}
         options={{
           styles: [
             {
