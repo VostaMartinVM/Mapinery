@@ -8,6 +8,8 @@ import {useItineraries} from "../ItineraryContext";
 import {useTypes} from "../TypeContext";
 import {useFilter} from "../FilterContext";
 import Constants from "expo-constants";
+import {NIGHT_MAP_STYLE} from "../../constants/mapStyle";
+import {COLORS} from "../../constants/theme";
 
 const GOOGLE_MAPS_API_KEY =
   typeof window !== "undefined" && window.EXPO_PUBLIC_FIREBASE_API_KEY
@@ -21,8 +23,10 @@ const containerStyle = {
   height: "100%",
 };
 
-// Static libraries array to prevent LoadScript re-render warning
-const LIBRARIES = ["places"];
+// Static libraries array to prevent LoadScript re-render warning.
+// Places lookups go through the Places API (New) REST endpoints in
+// utils/placesApi.js, so the legacy "places" JS library is no longer loaded.
+const LIBRARIES = [];
 
 export default function MapViewWeb({
   onMarkerPress,
@@ -33,12 +37,14 @@ export default function MapViewWeb({
   mapRegion,
 }) {
   const {places: allPlaces, selectedPlace} = usePlaces();
-  const {currentItineraryId} = useItineraries();
+  const {currentItineraryId, currentItinerary} = useItineraries();
   const {getAllTypes} = useTypes();
-  const {selectedFilter} = useFilter();
+  const {selectedFilter, visitedFilter} = useFilter();
   const allTypes = getAllTypes();
 
-  let places = currentItineraryId
+  let places = currentItinerary?.isFavorites
+    ? allPlaces.filter((place) => !!place.favorite)
+    : currentItineraryId
     ? allPlaces.filter((place) => place.itineraryId === currentItineraryId)
     : [];
 
@@ -47,6 +53,12 @@ export default function MapViewWeb({
       const placeTypes = place.types || (place.type ? [place.type] : ["other"]);
       return placeTypes.includes(selectedFilter);
     });
+  }
+
+  if (visitedFilter !== "all") {
+    places = places.filter((place) =>
+      visitedFilter === "visited" ? !!place.visited : !place.visited
+    );
   }
 
   const validPlaces = places.filter(
@@ -74,9 +86,7 @@ export default function MapViewWeb({
     if (loadError) {
       console.error("Google Maps API load error:", loadError);
     }
-    console.log("MapViewWeb - API Key available:", !!GOOGLE_MAPS_API_KEY);
-    console.log("MapViewWeb - Maps loaded:", isLoaded);
-  }, [isLoaded, loadError]);
+  }, [loadError]);
 
   useEffect(() => {
     (async () => {
@@ -153,15 +163,8 @@ export default function MapViewWeb({
         map,
         "click",
         (event) => {
-          console.log("Map click event:", {
-            placeId: event.placeId,
-            latLng: event.latLng,
-          });
-
           if (event.placeId && onPoiClickRef.current) {
             // This is a POI click - prevent default popup
-            console.log("POI clicked, placeId:", event.placeId);
-
             if (event.stop && typeof event.stop === "function") {
               event.stop();
             }
@@ -222,24 +225,29 @@ export default function MapViewWeb({
     }
   }, [onRegionChange]);
 
-  // Helper function to create custom marker icon as SVG data URL
-  const createMarkerIcon = useCallback((color, icon, isSelected = false) => {
-    const borderColor = isSelected ? "#FFD700" : "#FFFFFF";
+  // Helper function to create a circular marker icon as SVG data URL,
+  // matching the native markers and the cluster badges.
+  const createMarkerIcon = useCallback((color, icon, isSelected = false, isVisited = false) => {
+    const fillColor = isVisited ? COLORS.visitedFill : color;
+    const ringColor = isSelected ? COLORS.gold : isVisited ? COLORS.visitedBorder : "#FFFFFF";
     const borderWidth = isSelected ? 2.5 : 1.5;
     const size = 30;
 
     const svg = `
       <svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="${size / 2}" cy="${size / 2}" r="${
-          size / 2 - borderWidth / 2
-        }" 
-                fill="${color}" 
-                stroke="${borderColor}" 
-                stroke-width="${borderWidth}"/>
-        <text x="50%" y="50%" 
-              text-anchor="middle" 
-              dominant-baseline="central" 
-              font-size="16">${icon}</text>
+        <g opacity="${isVisited ? 0.8 : 1}">
+          <circle cx="${size / 2}" cy="${size / 2}" r="${
+            size / 2 - borderWidth / 2
+          }"
+                  fill="${fillColor}"
+                  stroke="${ringColor}"
+                  stroke-width="${borderWidth}"/>
+          <text x="50%" y="50%"
+                text-anchor="middle"
+                dominant-baseline="central"
+                opacity="${isVisited ? 0.6 : 1}"
+                font-size="16">${icon}</text>
+        </g>
       </svg>
     `;
 
@@ -266,7 +274,7 @@ export default function MapViewWeb({
     const displayCount = count > 99 ? "99+" : count.toString();
     const size = 30;
     const borderWidth = 1.5;
-    const backgroundColor = "#007AFF";
+    const backgroundColor = COLORS.accent;
     const borderColor = "#FFFFFF";
     const textColor = "#FFFFFF";
 
@@ -292,10 +300,10 @@ export default function MapViewWeb({
                 stroke="${borderColor}" 
                 stroke-width="${borderWidth}"
                 filter="url(#shadow-${count})"/>
-        <text x="50%" y="50%" 
-              text-anchor="middle" 
-              dominant-baseline="central" 
-              font-size="12" 
+        <text x="50%" y="50%"
+              text-anchor="middle"
+              dominant-baseline="central"
+              font-size="12"
               font-weight="bold"
               fill="${textColor}">${displayCount}</text>
       </svg>
@@ -351,6 +359,7 @@ export default function MapViewWeb({
           placeType.color || "#95A5A6",
           placeType.icon || "📍",
           isSelected,
+          !!place.visited,
         ),
       });
       marker.addListener("click", () => onMarkerPress?.(place));
@@ -385,6 +394,14 @@ export default function MapViewWeb({
         map: mapRef.current,
         markers,
         renderer,
+        // Default fitBounds animates small jumps but teleports large ones;
+        // a pan + fixed 2-level zoom stays consistently smooth.
+        onClusterClick: (event, cluster, map) => {
+          if (cluster.position) {
+            map.panTo(cluster.position);
+          }
+          map.setZoom((map.getZoom() || 13) + 2);
+        },
       });
     }
 
@@ -413,7 +430,7 @@ export default function MapViewWeb({
           {
             justifyContent: "center",
             alignItems: "center",
-            backgroundColor: "#212121",
+            backgroundColor: "#151824",
           },
         ]}
       >
@@ -432,7 +449,7 @@ export default function MapViewWeb({
           {
             justifyContent: "center",
             alignItems: "center",
-            backgroundColor: "#212121",
+            backgroundColor: "#151824",
           },
         ]}
       >
@@ -455,26 +472,7 @@ export default function MapViewWeb({
         onUnmount={onUnmount}
         onIdle={handleIdle}
         options={{
-          styles: [
-            {
-              featureType: "poi",
-              elementType: "geometry",
-              stylers: [{visibility: "on"}],
-            },
-            {
-              featureType: "poi",
-              elementType: "labels",
-              stylers: [{visibility: "on"}],
-            },
-            {
-              stylers: [
-                {saturation: -100},
-                {gamma: 0.8},
-                {lightness: 4},
-                {invert_lightness: false},
-              ],
-            },
-          ],
+          styles: NIGHT_MAP_STYLE,
           disableDefaultUI: true,
           zoomControl: false,
           mapTypeControl: false,

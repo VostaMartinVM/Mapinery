@@ -1,4 +1,5 @@
-import {StyleSheet} from "react-native";
+import {StyleSheet, Platform} from "react-native";
+import {COLORS, BLUR_BACKDROP} from "../../constants/theme";
 
 export default StyleSheet.create({
   container: {
@@ -17,29 +18,43 @@ export default StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#2C2C2C",
+    backgroundColor: "rgba(23, 26, 39, 0.92)",
+    ...BLUR_BACKDROP,
     borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "rgba(93, 118, 203, 0.25)",
     paddingRight: 8,
+    shadowColor: "#000",
+    shadowOffset: {width: 0, height: 2},
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  inputWrapperFocused: {
+    borderColor: COLORS.accent,
   },
   searchInput: {
     flex: 1,
     height: 44,
     paddingHorizontal: 16,
     fontSize: 16,
-    color: "#FFF",
+    color: COLORS.text,
+    // The browser draws its own rectangular focus outline around the input,
+    // ignoring the pill shape — suppress it; the wrapper highlights instead.
+    ...Platform.select({web: {outlineStyle: "none"}}),
   },
   closeButton: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: "#2C2C2C",
+    backgroundColor: COLORS.surface,
     justifyContent: "center",
     alignItems: "center",
     marginRight: 4,
   },
   closeButtonText: {
-    fontSize: 18,
-    color: "#FFF",
+    fontSize: 15,
+    color: COLORS.textSecondary,
   },
   loadingContainer: {
     padding: 20,
@@ -48,18 +63,21 @@ export default StyleSheet.create({
   loadingText: {
     marginTop: 8,
     fontSize: 14,
-    color: "#AAA",
+    color: COLORS.textSecondary,
   },
   resultsList: {
     maxHeight: 200,
-    backgroundColor: "rgba(30, 30, 30, 0.95)",
-    borderRadius: 8,
+    backgroundColor: "rgba(23, 26, 39, 0.94)",
+    ...BLUR_BACKDROP,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(93, 118, 203, 0.2)",
     marginTop: 8,
   },
   resultItem: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: "#333",
+    borderBottomColor: COLORS.border,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
@@ -72,14 +90,14 @@ export default StyleSheet.create({
   },
   resultMainText: {
     fontSize: 16,
-    color: "#FFF",
+    color: COLORS.text,
     fontWeight: "500",
     marginBottom: 4,
     flex: 1,
   },
   resultSecondaryText: {
     fontSize: 14,
-    color: "#AAA",
+    color: COLORS.textSecondary,
     flex: 1,
   },
   emptyContainer: {
@@ -88,6 +106,6 @@ export default StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
-    color: "#888",
+    color: COLORS.textMuted,
   },
 });

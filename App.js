@@ -1,12 +1,5 @@
-import React, {useState, useCallback, useRef, useEffect} from "react";
-import {
-  View,
-  StatusBar,
-  TouchableOpacity,
-  Text,
-  Dimensions,
-  Animated,
-} from "react-native";
+import React, {useState, useCallback, useRef} from "react";
+import {View, StatusBar, Text} from "react-native";
 import {GestureHandlerRootView} from "react-native-gesture-handler";
 import {SafeAreaProvider} from "react-native-safe-area-context";
 import {ItineraryProvider, useItineraries} from "./components/ItineraryContext";
@@ -20,6 +13,8 @@ import GooglePlaceAdder from "./components/GooglePlaceAdder";
 import ItineraryMenu from "./components/ItineraryMenu";
 import ItineraryButton from "./components/ItineraryButton";
 import LocationButton from "./components/LocationButton";
+import VisitedFilterBar from "./components/VisitedFilterBar";
+import BottomSheet from "./components/BottomSheet";
 import ErrorBoundary from "./components/ErrorBoundary";
 import * as Location from "expo-location";
 import {findNearbyPlaces, getPlaceDetails} from "./utils/placesApi";
@@ -34,110 +29,44 @@ function AppContent() {
   const migratePlacesToItinerary = placesContext?.migratePlacesToItinerary;
   const currentItineraryId = itinerariesContext?.currentItineraryId;
   const itineraries = itinerariesContext?.itineraries || [];
+  const currentItinerary = itinerariesContext?.currentItinerary;
   const places = React.useMemo(() => {
-    try {
-      if (!allPlaces || !Array.isArray(allPlaces) || !currentItineraryId)
-        return [];
-      return allPlaces.filter(
-        (place) => place && place.itineraryId === currentItineraryId
-      );
-    } catch (error) {
-      console.error("Error filtering places:", error);
-      return [];
+    if (!Array.isArray(allPlaces)) return [];
+    if (currentItinerary?.isFavorites) {
+      return allPlaces.filter((place) => place && place.favorite);
     }
-  }, [allPlaces, currentItineraryId]);
+    if (!currentItineraryId) return [];
+    return allPlaces.filter(
+      (place) => place && place.itineraryId === currentItineraryId
+    );
+  }, [allPlaces, currentItineraryId, currentItinerary]);
 
   const migrationDoneRef = React.useRef(false);
 
   React.useEffect(() => {
-    try {
-      if (
-        !migrationDoneRef.current &&
-        itineraries &&
-        Array.isArray(itineraries) &&
-        itineraries.length > 0 &&
-        allPlaces &&
-        Array.isArray(allPlaces) &&
-        allPlaces.length > 0
-      ) {
-        const hasUnassignedPlaces = allPlaces.some(
-          (place) => place && !place.itineraryId
-        );
-        if (
-          hasUnassignedPlaces &&
-          migratePlacesToItinerary &&
-          itineraries[0]?.id
-        ) {
-          migratePlacesToItinerary(itineraries[0].id);
-          migrationDoneRef.current = true;
-        }
+    if (
+      !migrationDoneRef.current &&
+      Array.isArray(itineraries) &&
+      itineraries.length > 0 &&
+      Array.isArray(allPlaces) &&
+      allPlaces.length > 0
+    ) {
+      const hasUnassignedPlaces = allPlaces.some(
+        (place) => place && !place.itineraryId
+      );
+      // Migrate legacy places into the first regular itinerary, never Favorites
+      const migrationTarget = itineraries.find((it) => it && !it.isFavorites);
+      if (hasUnassignedPlaces && migratePlacesToItinerary && migrationTarget) {
+        migratePlacesToItinerary(migrationTarget.id);
+        migrationDoneRef.current = true;
       }
-    } catch (error) {
-      console.error("Error in migration effect:", error);
     }
   }, [itineraries, allPlaces, migratePlacesToItinerary]);
+
   const [selectedPlace, setSelectedPlace] = useState(null);
   const [mapRegion, setMapRegion] = useState(null);
-  const [showSearch, setShowSearch] = useState(false);
   const [selectedGooglePlace, setSelectedGooglePlace] = useState(null);
   const [showItineraryMenu, setShowItineraryMenu] = useState(false);
-  const [renderItineraryMenu, setRenderItineraryMenu] = useState(false);
-  const [renderGooglePlaceMenu, setRenderGooglePlaceMenu] = useState(false);
-  const screenHeight = Dimensions.get("window").height;
-  
-  // Animation values for menu containers (overlays appear instantly, no animation)
-  const menuTranslateY = useRef(new Animated.Value(screenHeight * 0.65)).current;
-  const googlePlaceMenuTranslateY = useRef(new Animated.Value(screenHeight * 0.65)).current;
-  
-  // Handle itinerary menu animation
-  useEffect(() => {
-    if (showItineraryMenu) {
-      // Start rendering the menu (overlay appears instantly)
-      setRenderItineraryMenu(true);
-      // Menu slides up with animation
-      Animated.spring(menuTranslateY, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 65,
-        friction: 11,
-      }).start();
-    } else if (renderItineraryMenu) {
-      // When closing, overlay disappears instantly (handled by conditional render)
-      // Only animate menu container down, then remove from render
-      Animated.timing(menuTranslateY, {
-        toValue: screenHeight * 0.65,
-        duration: 250,
-        useNativeDriver: true,
-      }).start(() => {
-        setRenderItineraryMenu(false);
-      });
-    }
-  }, [showItineraryMenu, screenHeight, menuTranslateY, renderItineraryMenu]);
-  
-  // Handle GooglePlaceAdder menu animation
-  useEffect(() => {
-    if (selectedGooglePlace) {
-      // Start rendering the menu (overlay appears instantly)
-      setRenderGooglePlaceMenu(true);
-      // Menu slides up with animation
-      Animated.spring(googlePlaceMenuTranslateY, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 65,
-        friction: 11,
-      }).start();
-    } else if (renderGooglePlaceMenu) {
-      // When closing, overlay disappears instantly (handled by conditional render)
-      // Only animate menu container down, then remove from render
-      Animated.timing(googlePlaceMenuTranslateY, {
-        toValue: screenHeight * 0.65,
-        duration: 250,
-        useNativeDriver: true,
-      }).start(() => {
-        setRenderGooglePlaceMenu(false);
-      });
-    }
-  }, [selectedGooglePlace, screenHeight, googlePlaceMenuTranslateY, renderGooglePlaceMenu]);
 
   const handleMarkerPress = useCallback((place) => {
     setSelectedPlace(place);
@@ -160,17 +89,20 @@ function AppContent() {
     setSelectedPlace(place);
     setShowItineraryMenu(true);
 
-    const newRegion = {
+    setMapRegion({
       latitude: Number(place.latitude),
       longitude: Number(place.longitude),
       latitudeDelta: 0.01,
       longitudeDelta: 0.01,
-    };
-
-    setMapRegion(newRegion);
+    });
   }, []);
 
   const handleCloseDetail = useCallback(() => {
+    setSelectedPlace(null);
+  }, []);
+
+  const handleCloseItineraryMenu = useCallback(() => {
+    setShowItineraryMenu(false);
     setSelectedPlace(null);
   }, []);
 
@@ -210,14 +142,11 @@ function AppContent() {
     [places]
   );
 
-  const handleMapPress = useCallback(
-    async (coordinate, placeId = null) => {
-      if (searchInputRef.current) {
-        searchInputRef.current.blur();
-      }
-    },
-    [places]
-  );
+  const handleMapPress = useCallback(() => {
+    if (searchInputRef.current) {
+      searchInputRef.current.blur();
+    }
+  }, []);
 
   const handlePoiClick = useCallback(
     async (coordinate, placeId = null) => {
@@ -240,8 +169,6 @@ function AppContent() {
 
         if (placeDetails) {
           handlePlaceSearchSelect(placeDetails);
-        } else {
-          console.log("Could not find place details for POI at:", coordinate);
         }
       } catch (error) {
         console.error("Error handling POI click:", error);
@@ -249,10 +176,6 @@ function AppContent() {
     },
     [handlePlaceSearchSelect]
   );
-
-  const handleCloseSearch = useCallback(() => {
-    setShowSearch(false);
-  }, []);
 
   const handleCloseGooglePlace = useCallback(() => {
     setSelectedGooglePlace(null);
@@ -289,18 +212,14 @@ function AppContent() {
       console.error("Error getting location:", error);
     }
   }, []);
+
   const isLoading = placesContext?.isLoading || itinerariesContext?.isLoading;
 
   if (isLoading) {
     return (
-      <View
-        style={[
-          styles.mapContainer,
-          {justifyContent: "center", alignItems: "center"},
-        ]}
-      >
+      <View style={styles.loadingContainer}>
         <StatusBar barStyle="light-content" />
-        <Text style={{color: "#fff", fontSize: 18}}>Loading Mapinery...</Text>
+        <Text style={styles.loadingText}>Loading Mapinery...</Text>
       </View>
     );
   }
@@ -320,86 +239,44 @@ function AppContent() {
         <PlacesSearch
           ref={searchInputRef}
           onPlaceSelect={handlePlaceSearchSelect}
-          onClose={handleCloseSearch}
           mapRegion={mapRegion}
         />
         <LocationButton onPress={handleGoToMyLocation} />
+        <VisitedFilterBar />
 
         <ItineraryButton
           onPress={() => {
             setShowItineraryMenu(true);
           }}
+          menuOpen={showItineraryMenu || !!selectedGooglePlace}
         />
 
-        {renderItineraryMenu && (
-          <>
-            {/* Overlay appears instantly when opening, disappears instantly when closing */}
-            {showItineraryMenu && (
-              <TouchableOpacity
-                style={styles.itineraryMenuOverlay}
-                activeOpacity={1}
-                onPress={() => {
-                  setShowItineraryMenu(false);
-                  setSelectedPlace(null);
-                }}
-              />
-            )}
-            {/* Menu container slides up with animation */}
-            <Animated.View
-              style={[
-                styles.itineraryMenuContainer,
-                {
-                  transform: [{ translateY: menuTranslateY }],
-                },
-              ]}
-            >
-              {selectedPlace ? (
-                <PlaceDetail
-                  place={selectedPlace}
-                  onClose={handleCloseDetail}
-                />
-              ) : (
-                <ItineraryMenu
-                  onPlaceSelect={handlePlaceSelect}
-                  onClose={() => {
-                    setShowItineraryMenu(false);
-                    setSelectedPlace(null);
-                  }}
-                  mapRegion={mapRegion}
-                />
-              )}
-            </Animated.View>
-          </>
-        )}
-        {renderGooglePlaceMenu && (
-          <>
-            {/* Overlay appears instantly when opening, disappears instantly when closing */}
-            {selectedGooglePlace && (
-              <TouchableOpacity
-                style={styles.itineraryMenuOverlay}
-                activeOpacity={1}
-                onPress={handleCloseGooglePlace}
-              />
-            )}
-            {/* Menu container slides up with animation */}
-            <Animated.View
-              style={[
-                styles.itineraryMenuContainer,
-                {
-                  transform: [{ translateY: googlePlaceMenuTranslateY }],
-                },
-              ]}
-            >
-              {selectedGooglePlace && (
-                <GooglePlaceAdder
-                  googlePlace={selectedGooglePlace}
-                  onClose={handleCloseGooglePlace}
-                  onAdd={handleGooglePlaceAdded}
-                />
-              )}
-            </Animated.View>
-          </>
-        )}
+        <BottomSheet
+          visible={showItineraryMenu}
+          onClose={handleCloseItineraryMenu}
+        >
+          {selectedPlace ? (
+            <PlaceDetail place={selectedPlace} onClose={handleCloseDetail} />
+          ) : (
+            <ItineraryMenu
+              onPlaceSelect={handlePlaceSelect}
+              onClose={handleCloseItineraryMenu}
+            />
+          )}
+        </BottomSheet>
+
+        <BottomSheet
+          visible={!!selectedGooglePlace}
+          onClose={handleCloseGooglePlace}
+        >
+          {selectedGooglePlace && (
+            <GooglePlaceAdder
+              googlePlace={selectedGooglePlace}
+              onClose={handleCloseGooglePlace}
+              onAdd={handleGooglePlaceAdded}
+            />
+          )}
+        </BottomSheet>
       </View>
     </>
   );

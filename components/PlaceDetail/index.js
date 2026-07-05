@@ -2,7 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Linking, Alert, TextInput } from 'react-native';
 import { usePlaces } from '../PlaceContext';
 import { useTypes } from '../TypeContext';
+import { hexToRgba } from '../../constants/theme';
 import TypeCreateModal from '../TypeCreateModal';
+import Button from '../Button';
+import DraggableScrollView from '../DraggableScrollView';
+import LinkedText from '../LinkedText';
+import GooglePlaceInfo from '../GooglePlaceInfo';
+import { getPlaceDetails } from '../../utils/placesApi';
 import styles from './styles';
 
 export default function PlaceDetail({ place, onClose }) {
@@ -14,8 +20,27 @@ export default function PlaceDetail({ place, onClose }) {
   const [selectedTypes, setSelectedTypes] = useState([]);
   const [priorityType, setPriorityType] = useState(null);
   const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
+  const [liveGoogleInfo, setLiveGoogleInfo] = useState(null);
 
   const allTypes = getAllTypes();
+
+  const googlePlaceId = place?.googlePlaceId;
+
+  // Load Google details when the place window opens (cached per session)
+  useEffect(() => {
+    let cancelled = false;
+    setLiveGoogleInfo(null);
+    if (googlePlaceId) {
+      getPlaceDetails(googlePlaceId).then((details) => {
+        if (!cancelled && details) {
+          setLiveGoogleInfo(details);
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [googlePlaceId]);
 
   if (!place) return null;
 
@@ -140,11 +165,26 @@ export default function PlaceDetail({ place, onClose }) {
   return (
     <>
       <View style={styles.container}>
-        <View style={styles.handle} />
         <View style={styles.header}>
-          <View style={[styles.typeBadge, { backgroundColor: displayTypeInfo?.color || '#95A5A6' }]}>
-            <Text style={styles.typeIcon}>{displayTypeInfo?.icon || '📍'}</Text>
-          </View>
+          <TouchableOpacity
+            style={[
+              styles.typeBadge,
+              currentPlace.visited
+                ? {
+                    backgroundColor: 'rgba(139, 147, 168, 0.12)',
+                    borderColor: 'rgba(139, 147, 168, 0.35)',
+                  }
+                : {
+                    backgroundColor: hexToRgba(displayTypeInfo?.color || '#95A5A6', 0.16),
+                    borderColor: hexToRgba(displayTypeInfo?.color || '#95A5A6', 0.55),
+                  },
+            ]}
+            onPress={handleEdit}
+            disabled={isEditMode}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.typeIcon, currentPlace.visited && styles.typeIconVisited]}>{displayTypeInfo?.icon || '📍'}</Text>
+          </TouchableOpacity>
           <View style={styles.headerContent}>
             {isEditMode ? (
               <TextInput
@@ -155,15 +195,25 @@ export default function PlaceDetail({ place, onClose }) {
                 placeholderTextColor="#AAA"
               />
             ) : (
-              <Text 
-                style={styles.title}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-              >
-                {currentPlace.name || 'Unnamed Place'}
-              </Text>
+              <View style={styles.titleRow}>
+                <Text
+                  style={styles.title}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {currentPlace.name || 'Unnamed Place'}
+                </Text>
+                <TouchableOpacity
+                  onPress={handleEdit}
+                  hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+                >
+                  <Text style={styles.titleEditIcon}>✎</Text>
+                </TouchableOpacity>
+              </View>
             )}
-            <Text style={styles.typeLabel}>{displayTypeInfo?.label || 'Other'}</Text>
+            <Text style={styles.typeLabel}>
+              {displayTypeInfo?.label || 'Other'}{currentPlace.visited ? '  ·  ✓ Visited' : ''}
+            </Text>
           </View>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
             <Text style={styles.closeButtonText}>✕</Text>
@@ -180,11 +230,7 @@ export default function PlaceDetail({ place, onClose }) {
               <>
                 <View style={styles.section}>
                   <Text style={styles.sectionTitle}>Types (select multiple, hold to set priority)</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.typeContainer}
-                  >
+                  <DraggableScrollView contentContainerStyle={styles.typeContainer}>
                     {Object.entries(allTypes).map(([typeKey, typeInfo]) => {
                       if (!typeInfo) return null;
                       const isSelected = selectedTypes.includes(typeKey);
@@ -216,7 +262,7 @@ export default function PlaceDetail({ place, onClose }) {
                     >
                       <Text style={styles.addTypeButtonText}>+ New Type</Text>
                     </TouchableOpacity>
-                  </ScrollView>
+                  </DraggableScrollView>
                 </View>
 
                 <View style={styles.section}>
@@ -234,28 +280,12 @@ export default function PlaceDetail({ place, onClose }) {
               </>
             ) : (
               <>
-                {currentPlace.googlePlaceData && (
-                  <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Google Place Info</Text>
-                    {currentPlace.googlePlaceData.address && (
-                      <Text style={styles.infoText}>📍 {currentPlace.googlePlaceData.address}</Text>
-                    )}
-                    {currentPlace.googlePlaceData.rating && (
-                      <Text style={styles.infoText}>⭐ Rating: {currentPlace.googlePlaceData.rating}</Text>
-                    )}
-                    {currentPlace.googlePlaceData.phone && (
-                      <Text style={styles.infoText}>📞 {currentPlace.googlePlaceData.phone}</Text>
-                    )}
-                    {currentPlace.googlePlaceData.website && (
-                      <Text style={styles.infoText}>🌐 {currentPlace.googlePlaceData.website}</Text>
-                    )}
-                  </View>
-                )}
+                {liveGoogleInfo && <GooglePlaceInfo place={liveGoogleInfo} />}
 
                 {placeTypes.length > 1 && (
                   <View style={styles.section}>
                     <Text style={styles.sectionTitle}>Types</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.typeContainer}>
+                    <DraggableScrollView contentContainerStyle={styles.typeContainer}>
                     {placeTypes.map((typeKey) => {
                       const typeInfo = (typeKey && allTypes[typeKey]) || allTypes.other || { color: '#95A5A6', icon: '📍', label: 'Other' };
                       const isPriority = typeKey === currentPriorityType;
@@ -268,14 +298,14 @@ export default function PlaceDetail({ place, onClose }) {
                         </View>
                       );
                     })}
-                    </ScrollView>
+                    </DraggableScrollView>
                   </View>
                 )}
 
                 {currentPlace.description ? (
                   <View style={styles.section}>
                     <Text style={styles.sectionTitle}>Your Notes</Text>
-                    <Text style={styles.description}>{currentPlace.description}</Text>
+                    <LinkedText style={styles.description}>{currentPlace.description}</LinkedText>
                   </View>
                 ) : (
                   <View style={styles.section}>
@@ -296,35 +326,34 @@ export default function PlaceDetail({ place, onClose }) {
           <View style={styles.stickyActionButtons}>
             {isEditMode ? (
               <>
-                <TouchableOpacity
-                  style={[styles.actionButton, styles.cancelButton]}
+                <Button
+                  label="Cancel"
+                  variant="neutral"
                   onPress={handleCancel}
-                >
-                  <Text style={styles.actionButtonTextLabel}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.actionButton,
-                    selectedTypes.length === 0 ? styles.saveButtonDisabled : styles.saveButton
-                  ]}
+                  style={styles.actionButton}
+                />
+                <Button
+                  label="Save"
+                  variant="primary"
                   onPress={handleSave}
                   disabled={selectedTypes.length === 0}
-                  activeOpacity={selectedTypes.length === 0 ? 1 : 0.7}
-                >
-                  <Text style={[
-                    styles.actionButtonTextLabel,
-                    selectedTypes.length === 0 && styles.actionButtonTextDisabled
-                  ]}>Save</Text>
-                </TouchableOpacity>
+                  style={styles.actionButton}
+                />
               </>
             ) : (
               <>
-                <TouchableOpacity style={[styles.actionButton, styles.editButton]} onPress={handleEdit}>
-                  <Text style={styles.actionButtonText}>✏️</Text>
+                <TouchableOpacity
+                  style={[styles.tonalButton, currentPlace.visited ? styles.tonalSuccess : styles.tonalNeutral]}
+                  onPress={() => updatePlace(currentPlace.id, { visited: !currentPlace.visited })}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.tonalButtonText, currentPlace.visited ? styles.tonalSuccessText : styles.tonalNeutralText]}>
+                    ✓ Visited
+                  </Text>
                 </TouchableOpacity>
                 {currentPlace.googlePlaceId && (
-                  <TouchableOpacity 
-                    style={[styles.actionButton, styles.googleMapsButton]} 
+                  <TouchableOpacity
+                    style={[styles.tonalButton, styles.tonalAccent]}
                     onPress={() => {
                       const url = `https://www.google.com/maps/search/?api=1&query=${currentPlace.latitude},${currentPlace.longitude}&query_place_id=${currentPlace.googlePlaceId}`;
                       Linking.openURL(url).catch(() => {
@@ -334,12 +363,17 @@ export default function PlaceDetail({ place, onClose }) {
                         });
                       });
                     }}
+                    activeOpacity={0.7}
                   >
-                    <Text style={styles.actionButtonText}>🗺️</Text>
+                    <Text style={[styles.tonalButtonText, styles.tonalAccentText]}>➤ Maps</Text>
                   </TouchableOpacity>
                 )}
-                <TouchableOpacity style={[styles.actionButton, styles.deleteButton]} onPress={handleDelete}>
-                  <Text style={styles.actionButtonText}>🗑️</Text>
+                <TouchableOpacity
+                  style={[styles.tonalButton, styles.tonalDanger]}
+                  onPress={handleDelete}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.tonalButtonText, styles.tonalDangerText]}>✕ Delete</Text>
                 </TouchableOpacity>
               </>
             )}

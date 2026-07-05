@@ -1,18 +1,13 @@
 import { StyleSheet } from 'react-native';
+import { COLORS, EMOJI_FONT } from '../../constants/theme';
 
 export default StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#1E1E1E',
+    backgroundColor: 'transparent',
   },
-  handle: {
-    width: 40,
-    height: 4,
-    backgroundColor: '#666',
-    borderRadius: 2,
-    alignSelf: 'center',
-    marginTop: 8,
-    marginBottom: 4,
+  typeIconVisited: {
+    opacity: 0.55,
   },
   contentWrapper: {
     flex: 1,
@@ -22,110 +17,97 @@ export default StyleSheet.create({
   },
   contentContainer: {
     padding: 20,
-    paddingBottom: 80,
+    paddingBottom: 90,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingTop: 4,
+    paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#333',
+    borderBottomColor: COLORS.border,
   },
   typeBadge: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1.5,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 16,
+    marginRight: 14,
   },
   typeIcon: {
-    fontSize: 32,
+    ...EMOJI_FONT,
+    fontSize: 26,
   },
   headerContent: {
     flex: 1,
     flexDirection: 'column',
     minWidth: 0,
   },
-  title: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#FFF',
-    flexShrink: 1,
-  },
-  typeLabel: {
-    fontSize: 14,
-    color: '#AAA',
-    marginTop: 2,
-  },
-  typeChip: {
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#2C2C2C',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-    marginRight: 6,
-    borderWidth: 1,
-    borderColor: '#444',
   },
-  typeChipIcon: {
-    fontSize: 12,
-    marginRight: 4,
+  title: {
+    fontSize: 19,
+    fontWeight: '700',
+    color: COLORS.text,
+    flexShrink: 1,
   },
-  typeChipText: {
-    fontSize: 12,
-    color: '#AAA',
+  titleEditIcon: {
+    fontSize: 15,
+    marginLeft: 8,
+    color: COLORS.textSecondary,
+    // Mirror the glyph so the pencil tip points bottom-left, the usual edit-icon direction
+    transform: [{scaleX: -1}],
+  },
+  typeLabel: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginTop: 3,
   },
   closeButton: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#2C2C2C',
+    backgroundColor: COLORS.surface,
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 12,
   },
   closeButtonText: {
-    fontSize: 18,
-    color: '#FFF',
+    fontSize: 15,
+    color: COLORS.textSecondary,
   },
   section: {
     marginBottom: 24,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
-    color: '#FFF',
+    color: COLORS.text,
     marginBottom: 8,
   },
   description: {
     fontSize: 15,
-    color: '#CCC',
+    color: '#C9D0E3',
     lineHeight: 22,
   },
   noDescription: {
     fontSize: 14,
-    color: '#888',
+    color: COLORS.textMuted,
     fontStyle: 'italic',
-  },
-  locationText: {
-    fontSize: 14,
-    color: '#AAA',
-    fontFamily: 'monospace',
   },
   infoText: {
     fontSize: 14,
-    color: '#CCC',
+    color: '#C9D0E3',
     marginBottom: 6,
   },
-  actionButtons: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-    justifyContent: 'center',
-    width: '100%',
+  infoLink: {
+    color: COLORS.accent,
+    textDecorationLine: 'underline',
   },
   stickyActionButtons: {
     position: 'absolute',
@@ -133,38 +115,58 @@ export default StyleSheet.create({
     left: 0,
     right: 0,
     flexDirection: 'row',
-    gap: 8,
+    gap: 12,
     justifyContent: 'center',
     paddingHorizontal: 20,
     paddingVertical: 12,
-    backgroundColor: '#1E1E1E',
-    borderTopWidth: 1,
-    borderTopColor: '#333',
+    backgroundColor: 'transparent',
   },
   actionButton: {
     flex: 1,
-    maxWidth: 120,
-    height: 44,
-    borderRadius: 22,
+    maxWidth: 140,
+    paddingHorizontal: 8,
+  },
+  tonalButton: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editButton: {
-    backgroundColor: '#007AFF',
+  tonalButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
-  googleMapsButton: {
-    backgroundColor: '#4285F4',
+  // Solid colors pre-blended with the sheet background so scrolled content
+  // can't show through the buttons
+  tonalSuccess: {
+    backgroundColor: '#1C362F',
   },
-  deleteButton: {
-    backgroundColor: '#FF5252',
+  tonalSuccessText: {
+    color: COLORS.success,
   },
-  actionButtonText: {
-    fontSize: 20,
+  tonalNeutral: {
+    backgroundColor: '#2A2D3C',
+  },
+  tonalNeutralText: {
+    color: COLORS.textSecondary,
+  },
+  tonalAccent: {
+    backgroundColor: '#1F2C4A',
+  },
+  tonalAccentText: {
+    color: COLORS.accent,
+  },
+  tonalDanger: {
+    backgroundColor: '#37232E',
+  },
+  tonalDangerText: {
+    color: COLORS.danger,
   },
   titleInput: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#FFF',
+    fontSize: 19,
+    fontWeight: '700',
+    color: COLORS.text,
     flexShrink: 1,
     padding: 0,
   },
@@ -176,30 +178,31 @@ export default StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: '#2C2C2C',
+    backgroundColor: COLORS.surface,
     marginRight: 8,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#444',
+    borderColor: COLORS.border,
   },
   typeOptionIcon: {
+    ...EMOJI_FONT,
     fontSize: 16,
     marginRight: 6,
   },
   typeOptionText: {
     fontSize: 14,
-    color: '#FFF',
+    color: COLORS.text,
   },
   addTypeButton: {
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: '#007AFF',
+    backgroundColor: COLORS.accent,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#007AFF',
+    borderColor: COLORS.accent,
   },
   addTypeButtonText: {
     color: '#FFF',
@@ -208,41 +211,22 @@ export default StyleSheet.create({
   },
   textArea: {
     borderWidth: 1,
-    borderColor: '#444',
-    borderRadius: 8,
+    borderColor: COLORS.border,
+    borderRadius: 10,
     padding: 12,
     fontSize: 15,
-    backgroundColor: '#2C2C2C',
-    color: '#CCC',
+    backgroundColor: COLORS.surface,
+    color: '#C9D0E3',
     minHeight: 120,
     textAlignVertical: 'top',
   },
-  cancelButton: {
-    backgroundColor: '#2C2C2C',
-  },
-  saveButton: {
-    backgroundColor: '#007AFF',
-  },
-  actionButtonTextLabel: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#FFF',
-  },
   priorityType: {
     borderWidth: 2,
-    borderColor: '#FFD700',
+    borderColor: COLORS.gold,
   },
   priorityBadge: {
     fontSize: 12,
-    color: '#FFD700',
+    color: COLORS.gold,
     marginLeft: 4,
   },
-  saveButtonDisabled: {
-    backgroundColor: '#555',
-    opacity: 0.5,
-  },
-  actionButtonTextDisabled: {
-    color: '#999',
-  },
 });
-

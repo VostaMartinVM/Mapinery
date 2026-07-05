@@ -1,4 +1,8 @@
-// Function to get API key dynamically for both web and native environments
+// Google Places API (New) — https://places.googleapis.com/v1
+// The new API supports CORS, so web and native share the same fetch-based
+// implementation. Responses are normalized to the legacy field names the
+// components were built against (place_id, description, geometry.location...).
+
 const getGooglePlacesApiKey = () => {
   // Check window first (for web at runtime) - most reliable for web
   if (typeof window !== "undefined" && window.EXPO_PUBLIC_FIREBASE_API_KEY) {
@@ -17,307 +21,166 @@ const getGooglePlacesApiKey = () => {
   return "";
 };
 
+const PLACES_BASE_URL = "https://places.googleapis.com/v1";
+
+const DETAILS_FIELD_MASK = [
+  "id",
+  "displayName",
+  "formattedAddress",
+  "location",
+  "viewport",
+  "types",
+  "rating",
+  "userRatingCount",
+  "priceLevel",
+  "nationalPhoneNumber",
+  "websiteUri",
+  "googleMapsUri",
+  "regularOpeningHours",
+  "editorialSummary",
+  "businessStatus",
+  "photos",
+].join(",");
+
+const PRICE_LEVELS = {
+  PRICE_LEVEL_INEXPENSIVE: "$",
+  PRICE_LEVEL_MODERATE: "$$",
+  PRICE_LEVEL_EXPENSIVE: "$$$",
+  PRICE_LEVEL_VERY_EXPENSIVE: "$$$$",
+};
+
+// Build a displayable image URL for a new-API photo resource name
+export const getPlacePhotoUrl = (photoName, maxWidthPx = 800) => {
+  const apiKey = getGooglePlacesApiKey();
+  if (!photoName || !apiKey) return null;
+  return `${PLACES_BASE_URL}/${photoName}/media?maxWidthPx=${maxWidthPx}&key=${apiKey}`;
+};
+
+// Convert a new-API place object to the legacy shape used across the app
+const normalizePlace = (place) => {
+  if (!place || !place.location) return null;
+  return {
+    place_id: place.id,
+    name: place.displayName?.text || "",
+    formatted_address: place.formattedAddress || "",
+    geometry: {
+      location: {
+        lat: place.location.latitude,
+        lng: place.location.longitude,
+      },
+      viewport: place.viewport || null,
+    },
+    types: place.types || [],
+    rating: place.rating,
+    user_ratings_total: place.userRatingCount,
+    price_level: PRICE_LEVELS[place.priceLevel] || null,
+    formatted_phone_number: place.nationalPhoneNumber,
+    website: place.websiteUri,
+    google_maps_uri: place.googleMapsUri,
+    opening_hours: place.regularOpeningHours
+      ? {
+          open_now: place.regularOpeningHours.openNow,
+          weekday_text: place.regularOpeningHours.weekdayDescriptions || [],
+        }
+      : null,
+    editorial_summary: place.editorialSummary?.text || null,
+    business_status: place.businessStatus,
+    photos: (place.photos || []).slice(0, 6).map((p) => p.name),
+  };
+};
+
 export const searchPlaces = async (query, location = null) => {
   try {
-    // On web, use Google Places JavaScript API (no CORS issues)
-    if (
-      typeof window !== "undefined" &&
-      window.google &&
-      window.google.maps &&
-      window.google.maps.places
-    ) {
-      return new Promise((resolve, reject) => {
-        const service = new window.google.maps.places.AutocompleteService();
-        const request = {
-          input: query,
-        };
-
-        if (location) {
-          request.location = new window.google.maps.LatLng(
-            location.latitude,
-            location.longitude,
-          );
-          request.radius = 50000;
-        }
-
-        service.getPlacePredictions(request, (predictions, status) => {
-          if (
-            status === window.google.maps.places.PlacesServiceStatus.OK ||
-            status ===
-              window.google.maps.places.PlacesServiceStatus.ZERO_RESULTS
-          ) {
-            // Convert to format expected by the component
-            const formatted = (predictions || []).map((pred) => ({
-              place_id: pred.place_id,
-              description: pred.description,
-              structured_formatting: pred.structured_formatting,
-              terms: pred.terms,
-              types: pred.types,
-            }));
-            resolve(formatted);
-          } else {
-            console.error("Places API error:", status);
-            if (
-              status ===
-              window.google.maps.places.PlacesServiceStatus.REQUEST_DENIED
-            ) {
-              alert(
-                "API request denied. Please check:\n1. Places API is enabled in Google Cloud Console\n2. API key has Places API access\n3. API key restrictions allow this app",
-              );
-            }
-            resolve([]);
-          }
-        });
-      });
-    }
-
-    // Fallback to REST API for native (React Native environment)
     const apiKey = getGooglePlacesApiKey();
     if (!apiKey) {
       console.error("Google Places API key is not set");
-      console.error(
-        "Checked: window.EXPO_PUBLIC_FIREBASE_API_KEY, process.env.EXPO_PUBLIC_FIREBASE_API_KEY",
-      );
-      alert(
-        "API key not configured. Please check your .env file or window.EXPO_PUBLIC_FIREBASE_API_KEY.",
-      );
       return [];
     }
 
-    let url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(query)}&key=${apiKey}`;
-
+    const body = {input: query};
     if (location) {
-      url += `&location=${location.latitude},${location.longitude}&radius=50000`;
+      body.locationBias = {
+        circle: {
+          center: {
+            latitude: location.latitude,
+            longitude: location.longitude,
+          },
+          radius: 50000,
+        },
+      };
     }
 
-    console.log("Searching places with REST API (native)");
-    const response = await fetch(url);
+    const response = await fetch(`${PLACES_BASE_URL}/places:autocomplete`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+      },
+      body: JSON.stringify(body),
+    });
     const data = await response.json();
 
-    if (data.status === "OK" || data.status === "ZERO_RESULTS") {
-      return data.predictions || [];
+    if (!response.ok) {
+      console.error("Places autocomplete error:", data.error?.message || response.status);
+      return [];
     }
 
-    let errorMsg = `Places API error: ${data.status}`;
-    if (data.error_message) {
-      errorMsg += ` - ${data.error_message}`;
-    }
-    console.error(errorMsg);
-
-    if (data.status === "REQUEST_DENIED") {
-      alert(
-        "API request denied. Please check:\n1. Places API is enabled in Google Cloud Console\n2. API key has Places API access\n3. API key restrictions allow this app",
-      );
-    }
-
-    return [];
+    return (data.suggestions || [])
+      .map((s) => s.placePrediction)
+      .filter(Boolean)
+      .map((pred) => ({
+        place_id: pred.placeId,
+        description: pred.text?.text || "",
+        structured_formatting: {
+          main_text: pred.structuredFormat?.mainText?.text || "",
+          secondary_text: pred.structuredFormat?.secondaryText?.text || "",
+        },
+        types: pred.types || [],
+      }));
   } catch (error) {
     console.error("Error searching places:", error);
-    alert(`Error searching places: ${error.message}`);
     return [];
   }
 };
+
+// Session cache so reopening the same place doesn't re-hit the API
+const detailsCache = new Map();
 
 export const getPlaceDetails = async (placeId) => {
   try {
-    // On web, use Google Places JavaScript API (no CORS issues)
-    if (
-      typeof window !== "undefined" &&
-      window.google &&
-      window.google.maps &&
-      window.google.maps.places
-    ) {
-      // Create a dummy div for PlacesService (it needs a DOM element)
-      // Append to body temporarily if needed, but it should work without it
-      const dummyDiv = document.createElement("div");
-      // Append to body temporarily (some browsers require it)
-      document.body.appendChild(dummyDiv);
-      const service = new window.google.maps.places.PlacesService(dummyDiv);
-
-      return new Promise((resolve, reject) => {
-        const request = {
-          placeId: placeId,
-          fields: [
-            "place_id",
-            "name",
-            "formatted_address",
-            "geometry",
-            "types",
-            "rating",
-            "formatted_phone_number",
-            "website",
-            "photos",
-          ],
-        };
-
-        service.getDetails(request, (place, status) => {
-          if (
-            status === window.google.maps.places.PlacesServiceStatus.OK &&
-            place
-          ) {
-            try {
-              // Convert to format expected by the component (same as REST API format)
-              // The JavaScript API returns geometry.location as a LatLng object with .lat() and .lng() methods
-              let geometryLocation = null;
-              if (place.geometry && place.geometry.location) {
-                const location = place.geometry.location;
-                // Google Maps JavaScript API always returns LatLng object with .lat() and .lng() methods
-                try {
-                  // Check if it's a LatLng object (has methods) or already a plain object
-                  let lat, lng;
-                  if (location && typeof location.lat === "function") {
-                    // It's a LatLng object, call the methods
-                    lat = location.lat();
-                    lng = location.lng();
-                  } else if (
-                    location &&
-                    typeof location.lat === "number" &&
-                    typeof location.lng === "number"
-                  ) {
-                    // It's already a plain object with lat/lng properties
-                    lat = location.lat;
-                    lng = location.lng;
-                  } else {
-                    console.warn("Unexpected location format:", location);
-                    throw new Error("Unexpected location format");
-                  }
-
-                  if (
-                    typeof lat === "number" &&
-                    typeof lng === "number" &&
-                    !isNaN(lat) &&
-                    !isNaN(lng)
-                  ) {
-                    geometryLocation = {lat, lng};
-                  } else {
-                    console.error("Invalid lat/lng values:", {lat, lng});
-                    throw new Error("Invalid location coordinates");
-                  }
-                } catch (error) {
-                  console.error(
-                    "Error extracting location coordinates:",
-                    error,
-                    "Location object:",
-                    location,
-                  );
-                  geometryLocation = null;
-                }
-              } else {
-                console.error("Place geometry or location is missing:", {
-                  hasGeometry: !!place.geometry,
-                  geometry: place.geometry,
-                });
-              }
-
-              if (!geometryLocation) {
-                console.error(
-                  "Could not extract location from place details. Place:",
-                  {
-                    place_id: place.place_id,
-                    name: place.name,
-                    geometry: place.geometry,
-                  },
-                );
-                // Clean up the dummy div
-                if (dummyDiv.parentNode) {
-                  dummyDiv.parentNode.removeChild(dummyDiv);
-                }
-                resolve(null);
-                return;
-              }
-
-              const result = {
-                place_id: place.place_id,
-                name: place.name,
-                formatted_address: place.formatted_address,
-                geometry: {
-                  location: geometryLocation,
-                  viewport: place.geometry?.viewport || null,
-                },
-                types: place.types || [],
-                rating: place.rating,
-                formatted_phone_number: place.formatted_phone_number,
-                website: place.website,
-                photos: place.photos,
-              };
-
-              console.log("Place details retrieved successfully:", {
-                place_id: result.place_id,
-                name: result.name,
-                location: result.geometry.location,
-              });
-              // Clean up the dummy div
-              if (dummyDiv.parentNode) {
-                dummyDiv.parentNode.removeChild(dummyDiv);
-              }
-              resolve(result);
-            } catch (error) {
-              console.error("Error converting place details:", error);
-              // Clean up the dummy div
-              if (dummyDiv.parentNode) {
-                dummyDiv.parentNode.removeChild(dummyDiv);
-              }
-              resolve(null);
-            }
-          } else {
-            console.error("Place details API error:", status);
-            // Clean up the dummy div
-            if (dummyDiv.parentNode) {
-              dummyDiv.parentNode.removeChild(dummyDiv);
-            }
-            resolve(null);
-          }
-        });
-      });
+    if (detailsCache.has(placeId)) {
+      return detailsCache.get(placeId);
     }
 
-    // Fallback to REST API for native
     const apiKey = getGooglePlacesApiKey();
     if (!apiKey) {
       console.error("Google Places API key is not set");
       return null;
     }
 
-    const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=place_id,name,formatted_address,geometry,types,rating,formatted_phone_number,website,photos&key=${apiKey}`;
-
-    console.log("Getting place details with REST API (native)");
-    const response = await fetch(url);
+    const response = await fetch(
+      `${PLACES_BASE_URL}/places/${encodeURIComponent(placeId)}`,
+      {
+        headers: {
+          "X-Goog-Api-Key": apiKey,
+          "X-Goog-FieldMask": DETAILS_FIELD_MASK,
+        },
+      }
+    );
     const data = await response.json();
 
-    if (data.status === "OK" && data.result) {
-      // REST API returns geometry.location as {lat: number, lng: number}
-      // which is the format we need, so return as-is
-      return data.result;
+    if (!response.ok) {
+      console.error("Place details error:", data.error?.message || response.status);
+      return null;
     }
 
-    console.error("Place details API error:", data.status);
-    return null;
+    const normalized = normalizePlace(data);
+    if (normalized) {
+      detailsCache.set(placeId, normalized);
+    }
+    return normalized;
   } catch (error) {
     console.error("Error getting place details:", error);
-    return null;
-  }
-};
-
-export const reverseGeocode = async (latitude, longitude) => {
-  try {
-    const apiKey = getGooglePlacesApiKey();
-    if (!apiKey) {
-      console.error("Google Places API key is not set");
-      return null;
-    }
-
-    const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&key=${apiKey}`;
-
-    const response = await fetch(url);
-    const data = await response.json();
-
-    if (data.status === "OK" && data.results.length > 0) {
-      return data.results[0];
-    }
-
-    return null;
-  } catch (error) {
-    console.error("Error reverse geocoding:", error);
     return null;
   }
 };
@@ -329,42 +192,66 @@ export const findNearbyPlaces = async (latitude, longitude, radius = 50) => {
       return null;
     }
 
-    const url = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${latitude},${longitude}&radius=${radius}&key=${apiKey}`;
+    const fieldMask = DETAILS_FIELD_MASK.split(",")
+      .map((f) => `places.${f}`)
+      .join(",");
 
-    const response = await fetch(url);
+    const response = await fetch(`${PLACES_BASE_URL}/places:searchNearby`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": fieldMask,
+      },
+      body: JSON.stringify({
+        locationRestriction: {
+          circle: {
+            center: {latitude, longitude},
+            radius,
+          },
+        },
+        maxResultCount: 5,
+        rankPreference: "DISTANCE",
+      }),
+    });
     const data = await response.json();
 
-    if (data.status === "OK" && data.results && data.results.length > 0) {
-      const pois = data.results.filter((place) => {
-        if (!place.types) return false;
-        const excludeTypes = [
-          "street_address",
-          "route",
-          "political",
-          "sublocality",
-          "locality",
-        ];
-        const hasExcludedType = place.types.some((type) =>
-          excludeTypes.includes(type),
-        );
-        const hasPoiType = place.types.some(
-          (type) =>
-            type.includes("restaurant") ||
-            type.includes("cafe") ||
-            type.includes("store") ||
-            type.includes("establishment") ||
-            type === "point_of_interest",
-        );
-        return !hasExcludedType || hasPoiType;
-      });
-
-      const closestPlace = pois.length > 0 ? pois[0] : data.results[0];
-
-      const placeDetails = await getPlaceDetails(closestPlace.place_id);
-      return placeDetails;
+    if (!response.ok) {
+      console.error("Nearby search error:", data.error?.message || response.status);
+      return null;
     }
 
-    return null;
+    const results = data.places || [];
+    if (results.length === 0) return null;
+
+    // Prefer an actual point of interest over addresses/areas
+    const excludeTypes = [
+      "street_address",
+      "route",
+      "political",
+      "sublocality",
+      "locality",
+    ];
+    const pois = results.filter((place) => {
+      const types = place.types || [];
+      const hasExcludedType = types.some((type) => excludeTypes.includes(type));
+      const hasPoiType = types.some(
+        (type) =>
+          type.includes("restaurant") ||
+          type.includes("cafe") ||
+          type.includes("store") ||
+          type.includes("establishment") ||
+          type === "point_of_interest"
+      );
+      return !hasExcludedType || hasPoiType;
+    });
+
+    const closestPlace = pois.length > 0 ? pois[0] : results[0];
+    const normalized = normalizePlace(closestPlace);
+    if (normalized?.place_id) {
+      detailsCache.set(normalized.place_id, normalized);
+    }
+    return normalized;
   } catch (error) {
     console.error("Error finding nearby places:", error);
     return null;

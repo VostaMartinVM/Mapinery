@@ -10,6 +10,14 @@ import firestoreService from "../../utils/firebase";
 const COLLECTION_NAME = "itineraries";
 const ItineraryContext = createContext();
 
+// Favorites always comes first, the rest keep creation order
+const sortItineraries = (list) =>
+  [...list].sort(
+    (a, b) =>
+      (b.isFavorites ? 1 : 0) - (a.isFavorites ? 1 : 0) ||
+      (a.createdAt || "").localeCompare(b.createdAt || "")
+  );
+
 export const useItineraries = () => {
   const context = useContext(ItineraryContext);
   if (!context) {
@@ -32,36 +40,55 @@ export const ItineraryProvider = ({children}) => {
           COLLECTION_NAME,
           (data) => {
             try {
-              setItineraries(data || []);
+              const sorted = sortItineraries(data || []);
+              setItineraries(sorted);
 
-              if (
-                !isInitializedRef.current &&
-                data &&
-                data.length > 0 &&
-                !currentItineraryId
-              ) {
-                setCurrentItineraryId(data[0].id);
-              }
-
-              if (!isInitializedRef.current && (!data || data.length === 0)) {
-                const defaultItinerary = {
-                  id: Date.now().toString(),
-                  name: "My Itinerary",
-                  icon: "📋",
-                  createdAt: new Date().toISOString(),
-                };
-                if (firestoreService.isInitialized()) {
+              if (!isInitializedRef.current) {
+                // Ensure the special Favorites list always exists and is first
+                const favorites = sorted.find((it) => it.isFavorites);
+                if (!favorites && firestoreService.isInitialized()) {
+                  const favoritesItinerary = {
+                    id: `favorites-${Date.now()}`,
+                    name: "Favorites",
+                    icon: "⭐",
+                    isFavorites: true,
+                    createdAt: new Date(0).toISOString(),
+                  };
                   firestoreService
                     .setDocument(
                       COLLECTION_NAME,
-                      defaultItinerary.id,
-                      defaultItinerary
+                      favoritesItinerary.id,
+                      favoritesItinerary
                     )
                     .catch((err) => {
-                      console.error("Error creating default itinerary:", err);
+                      console.error("Error creating Favorites list:", err);
                     });
+                  if (!currentItineraryId) {
+                    setCurrentItineraryId(favoritesItinerary.id);
+                  }
+                } else if (!currentItineraryId && sorted.length > 0) {
+                  setCurrentItineraryId(sorted[0].id);
                 }
-                setCurrentItineraryId(defaultItinerary.id);
+
+                if (!data || data.length === 0) {
+                  const defaultItinerary = {
+                    id: Date.now().toString(),
+                    name: "My Itinerary",
+                    icon: "📋",
+                    createdAt: new Date().toISOString(),
+                  };
+                  if (firestoreService.isInitialized()) {
+                    firestoreService
+                      .setDocument(
+                        COLLECTION_NAME,
+                        defaultItinerary.id,
+                        defaultItinerary
+                      )
+                      .catch((err) => {
+                        console.error("Error creating default itinerary:", err);
+                      });
+                  }
+                }
               }
 
               isInitializedRef.current = true;
@@ -124,6 +151,10 @@ export const ItineraryProvider = ({children}) => {
   };
 
   const deleteItinerary = async (id) => {
+    const target = itineraries.find((it) => it.id === id);
+    if (target?.isFavorites) {
+      throw new Error("The Favorites list cannot be deleted");
+    }
     try {
       await firestoreService.deleteDocument(COLLECTION_NAME, id);
       const remainingItineraries = itineraries.filter((it) => it.id !== id);

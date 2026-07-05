@@ -9,119 +9,9 @@ import {useItineraries} from "../ItineraryContext";
 import {useTypes} from "../TypeContext";
 import {useFilter} from "../FilterContext";
 import styles from "./styles";
+import {NIGHT_MAP_STYLE} from "../../constants/mapStyle";
+import {COLORS} from "../../constants/theme";
 
-const mapDarkStyle = [
-  {
-    elementType: "geometry",
-    stylers: [{color: "#212121"}],
-  },
-  {
-    elementType: "labels.icon",
-    stylers: [{visibility: "off"}],
-  },
-  {
-    elementType: "labels.text.fill",
-    stylers: [{color: "#757575"}],
-  },
-  {
-    elementType: "labels.text.stroke",
-    stylers: [{color: "#212121"}],
-  },
-  {
-    featureType: "administrative",
-    elementType: "geometry",
-    stylers: [{color: "#757575"}],
-  },
-  {
-    featureType: "administrative.country",
-    elementType: "labels.text.fill",
-    stylers: [{color: "#9e9e9e"}],
-  },
-  {
-    featureType: "administrative.land_parcel",
-    stylers: [{visibility: "off"}],
-  },
-  {
-    featureType: "administrative.locality",
-    elementType: "labels.text.fill",
-    stylers: [{color: "#bdbdbd"}],
-  },
-  {
-    featureType: "poi",
-    elementType: "geometry",
-    stylers: [{visibility: "on"}],
-  },
-  {
-    featureType: "poi",
-    elementType: "labels.icon",
-    stylers: [{visibility: "on"}],
-  },
-  {
-    featureType: "poi",
-    elementType: "labels.text.fill",
-    stylers: [{color: "#757575"}],
-  },
-  {
-    featureType: "poi.park",
-    elementType: "geometry",
-    stylers: [{color: "#181818"}],
-  },
-  {
-    featureType: "poi.park",
-    elementType: "labels.text.fill",
-    stylers: [{color: "#616161"}],
-  },
-  {
-    featureType: "poi.park",
-    elementType: "labels.text.stroke",
-    stylers: [{color: "#1b1b1b"}],
-  },
-  {
-    featureType: "road",
-    elementType: "geometry.fill",
-    stylers: [{color: "#2c2c2c"}],
-  },
-  {
-    featureType: "road",
-    elementType: "labels.text.fill",
-    stylers: [{color: "#8a8a8a"}],
-  },
-  {
-    featureType: "road.arterial",
-    elementType: "geometry",
-    stylers: [{color: "#373737"}],
-  },
-  {
-    featureType: "road.highway",
-    elementType: "geometry",
-    stylers: [{color: "#3c3c3c"}],
-  },
-  {
-    featureType: "road.highway.controlled_access",
-    elementType: "geometry",
-    stylers: [{color: "#4e4e4e"}],
-  },
-  {
-    featureType: "road.local",
-    elementType: "labels.text.fill",
-    stylers: [{color: "#616161"}],
-  },
-  {
-    featureType: "transit",
-    elementType: "labels.text.fill",
-    stylers: [{color: "#757575"}],
-  },
-  {
-    featureType: "water",
-    elementType: "geometry",
-    stylers: [{color: "#000000"}],
-  },
-  {
-    featureType: "water",
-    elementType: "labels.text.fill",
-    stylers: [{color: "#3d3d3d"}],
-  },
-];
 
 export default function MapViewComponent({
   onMarkerPress,
@@ -132,12 +22,14 @@ export default function MapViewComponent({
   mapRegion,
 }) {
   const {places: allPlaces, selectedPlace} = usePlaces();
-  const {currentItineraryId} = useItineraries();
+  const {currentItineraryId, currentItinerary} = useItineraries();
   const {getAllTypes} = useTypes();
-  const {selectedFilter} = useFilter();
+  const {selectedFilter, visitedFilter} = useFilter();
   const allTypes = getAllTypes();
 
-  let places = currentItineraryId
+  let places = currentItinerary?.isFavorites
+    ? allPlaces.filter((place) => !!place.favorite)
+    : currentItineraryId
     ? allPlaces.filter((place) => place.itineraryId === currentItineraryId)
     : [];
 
@@ -146,6 +38,12 @@ export default function MapViewComponent({
       const placeTypes = place.types || (place.type ? [place.type] : ["other"]);
       return placeTypes.includes(selectedFilter);
     });
+  }
+
+  if (visitedFilter !== "all") {
+    places = places.filter((place) =>
+      visitedFilter === "visited" ? !!place.visited : !place.visited
+    );
   }
 
   const mapRef = useRef(null);
@@ -214,7 +112,13 @@ export default function MapViewComponent({
     }
   };
 
+  // On Android a tap on a marker/cluster can also fall through to the map's
+  // POI layer (e.g. a city label underneath) — track marker presses so the
+  // POI click that arrives right after can be ignored.
+  const lastMarkerPressRef = useRef(0);
+
   const handleMarkerPress = (place) => {
+    lastMarkerPressRef.current = Date.now();
     if (onMarkerPress) {
       onMarkerPress(place);
     }
@@ -229,8 +133,10 @@ export default function MapViewComponent({
     }
   };
 
-  const renderCluster = (cluster, onPress) => {
-    const {id, geometry, properties} = cluster;
+  const renderCluster = (cluster, onPressArg) => {
+    // The library provides the zoom-to-cluster handler as cluster.onPress;
+    // without it the tap falls through to the default "center on marker".
+    const {id, geometry, properties, onPress} = cluster;
     const count =
       properties.point_count || properties.pointCount || cluster.count || 1;
     const displayCount = count > 99 ? "99+" : count.toString();
@@ -242,11 +148,14 @@ export default function MapViewComponent({
           latitude: geometry.coordinates[1] || geometry.coordinates.latitude,
           longitude: geometry.coordinates[0] || geometry.coordinates.longitude,
         }}
-        onPress={onPress}
+        onPress={(event) => {
+          lastMarkerPressRef.current = Date.now();
+          (onPress || onPressArg)?.(event);
+        }}
       >
         <View
           style={{
-            backgroundColor: "#007AFF",
+            backgroundColor: COLORS.accent,
             borderRadius: 15,
             borderWidth: 1.5,
             borderColor: "#FFFFFF",
@@ -279,8 +188,12 @@ export default function MapViewComponent({
         region={region}
         onRegionChangeComplete={handleRegionChangeComplete}
         onPress={handleMapPress}
-        customMapStyle={mapDarkStyle}
+        customMapStyle={NIGHT_MAP_STYLE}
         onPoiClick={(e) => {
+          // Ignore POI clicks that are just the fall-through of a marker tap
+          if (Date.now() - lastMarkerPressRef.current < 600) {
+            return;
+          }
           if (onPoiClick) {
             onPoiClick(
               {
@@ -320,6 +233,13 @@ export default function MapViewComponent({
             ? placeType
             : {color: "#95A5A6", icon: "📍", label: "Other"};
           const isSelected = selectedPlace?.id === place.id;
+          const isVisited = !!place.visited;
+          const fillColor = isVisited ? COLORS.visitedFill : safePlaceType.color;
+          const ringColor = isSelected
+            ? COLORS.gold
+            : isVisited
+            ? COLORS.visitedBorder
+            : "#FFFFFF";
 
           return (
             <Marker
@@ -332,10 +252,10 @@ export default function MapViewComponent({
             >
               <View
                 style={{
-                  backgroundColor: safePlaceType.color,
+                  backgroundColor: fillColor,
                   borderRadius: 15,
                   borderWidth: isSelected ? 2.5 : 1.5,
-                  borderColor: isSelected ? "#FFD700" : "#FFFFFF",
+                  borderColor: ringColor,
                   width: 30,
                   height: 30,
                   justifyContent: "center",
@@ -345,9 +265,12 @@ export default function MapViewComponent({
                   shadowOpacity: 0.4,
                   shadowRadius: 4,
                   elevation: 5,
+                  opacity: isVisited ? 0.8 : 1,
                 }}
               >
-                <Text style={{fontSize: 16}}>{safePlaceType.icon}</Text>
+                <Text style={{fontSize: 16, opacity: isVisited ? 0.6 : 1}}>
+                  {safePlaceType.icon}
+                </Text>
               </View>
             </Marker>
           );

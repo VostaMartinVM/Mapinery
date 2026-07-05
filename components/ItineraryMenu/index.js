@@ -1,40 +1,44 @@
-import React, {useState, useRef} from "react";
-import {View, Text, FlatList, TouchableOpacity, ScrollView, Dimensions, Modal, TextInput, Alert} from "react-native";
+import React, {useState} from "react";
+import {View, Text, FlatList, TouchableOpacity, Dimensions} from "react-native";
 import {PanGestureHandler, State} from 'react-native-gesture-handler';
-import * as Location from "expo-location";
 import {usePlaces} from "../PlaceContext";
 import {useItineraries} from "../ItineraryContext";
 import {useTypes} from "../TypeContext";
 import {useFilter} from "../FilterContext";
-import TypeCreateModal from "../TypeCreateModal";
+import DraggableScrollView from "../DraggableScrollView";
+import ItineraryEditModal from "../ItineraryEditModal";
+import {hexToRgba} from "../../constants/theme";
 import styles from "./styles";
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 
-export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
-  const {places: allPlaces, addPlace, deletePlace} = usePlaces();
+const VISITED_OPTIONS = [
+  {key: 'all', label: 'All'},
+  {key: 'unvisited', label: 'Planned'},
+  {key: 'visited', label: 'Visited'},
+];
+
+const FALLBACK_TYPE = {color: '#95A5A6', icon: '📍', label: 'Other'};
+
+export default function ItineraryMenu({onPlaceSelect, onClose}) {
+  const {places: allPlaces, updatePlace, deletePlace} = usePlaces();
   const {itineraries, currentItineraryId, setCurrentItinerary} = useItineraries();
-  const {getAllTypes} = useTypes();
-  const {selectedFilter, setSelectedFilter} = useFilter();
-  const swipeStartX = useRef(0);
+  const {getAllTypes, toggleTypePinned} = useTypes();
+  const {selectedFilter, setSelectedFilter, visitedFilter, setVisitedFilter} = useFilter();
   const allTypes = getAllTypes();
-  
-  const [isEditMode, setIsEditMode] = useState(false);
-  const [selectedPlaces, setSelectedPlaces] = useState(new Set());
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
-  const [formData, setFormData] = useState({
-    name: "",
-    description: "",
-    types: [],
-    priorityType: null,
-  });
-  
-  const places = allPlaces.filter(place => place.itineraryId === currentItineraryId);
+  const [showEditModal, setShowEditModal] = useState(false);
+
   const currentItinerary = itineraries.find(it => it.id === currentItineraryId);
   const currentIndex = itineraries.findIndex(it => it.id === currentItineraryId);
 
-  const filteredPlaces =
+  // The Favorites list is virtual: it shows every starred place across all
+  // itineraries; regular lists show their own places.
+  const isFavoritesList = !!currentItinerary?.isFavorites;
+  const places = allPlaces.filter(place =>
+    isFavoritesList ? !!place.favorite : place.itineraryId === currentItineraryId
+  );
+
+  const typeFilteredPlaces =
     selectedFilter === "all"
       ? places
       : places.filter((place) => {
@@ -42,22 +46,46 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
           return placeTypes.includes(selectedFilter);
         });
 
-  const handleFilterPress = (type) => {
-    setSelectedFilter(type);
-  };
+  const visitedCount = typeFilteredPlaces.filter(p => p.visited).length;
+  const unvisitedCount = typeFilteredPlaces.length - visitedCount;
 
-  const handleGestureEvent = (event) => {
-    const { translationX } = event.nativeEvent;
-    if (Math.abs(translationX) < 10) {
-      swipeStartX.current = translationX;
-    }
-  };
+  // Pins are scoped per list: the Favorites list has its own pin state so a
+  // place pinned in its home itinerary is not automatically pinned there too.
+  const pinField = isFavoritesList ? 'favoritePinned' : 'pinned';
+
+  // Display priority: pinned+favorite > pinned > favorite > rest
+  const priorityScore = (place) =>
+    (place[pinField] ? 2 : 0) + (place.favorite ? 1 : 0);
+
+  const filteredPlaces = typeFilteredPlaces
+    .filter((place) => {
+      if (visitedFilter === 'all') return true;
+      if (visitedFilter === 'visited') return !!place.visited;
+      return !place.visited;
+    })
+    .sort((a, b) => priorityScore(b) - priorityScore(a));
+
+  // Type chips: pinned types first, then by how many places in this list use them
+  const typeCounts = {};
+  places.forEach((place) => {
+    const placeTypes = place.types || (place.type ? [place.type] : ['other']);
+    placeTypes.forEach((t) => {
+      typeCounts[t] = (typeCounts[t] || 0) + 1;
+    });
+  });
+  const orderedTypes = Object.entries(allTypes)
+    .filter(([, info]) => info)
+    .sort(([keyA, infoA], [keyB, infoB]) => {
+      const pinDiff = (infoB.pinned ? 1 : 0) - (infoA.pinned ? 1 : 0);
+      if (pinDiff) return pinDiff;
+      return (typeCounts[keyB] || 0) - (typeCounts[keyA] || 0);
+    });
 
   const handleGestureStateChange = (event) => {
     if (event.nativeEvent.state === State.END || event.nativeEvent.state === State.CANCELLED) {
-      const { translationX } = event.nativeEvent;
+      const {translationX} = event.nativeEvent;
       const threshold = SCREEN_WIDTH * 0.25;
-      
+
       if (Math.abs(translationX) > threshold) {
         if (translationX > 0 && currentIndex > 0) {
           setCurrentItinerary(itineraries[currentIndex - 1].id);
@@ -68,384 +96,241 @@ export default function ItineraryMenu({onPlaceSelect, onClose, mapRegion}) {
     }
   };
 
-  const handleEditPress = () => {
-    setIsEditMode(true);
-    setSelectedPlaces(new Set());
+  const handleToggleVisited = (place) => {
+    updatePlace(place.id, {visited: !place.visited});
   };
 
-  const handleCancelEdit = () => {
-    setIsEditMode(false);
-    setSelectedPlaces(new Set());
-  };
-
-  const handlePlaceToggle = (placeId) => {
-    if (!isEditMode) {
-      const place = filteredPlaces.find(p => p.id === placeId);
-      if (place && onPlaceSelect) {
-        onPlaceSelect(place);
-      }
+  const handleToggleFavorite = (place) => {
+    // A place homed in the Favorites itinerary exists nowhere else, so
+    // unstarring it removes it entirely instead of leaving an orphan.
+    if (
+      place.favorite &&
+      currentItinerary?.isFavorites &&
+      place.itineraryId === currentItinerary.id
+    ) {
+      deletePlace(place.id);
       return;
     }
-
-    const newSelected = new Set(selectedPlaces);
-    if (newSelected.has(placeId)) {
-      newSelected.delete(placeId);
-    } else {
-      newSelected.add(placeId);
-    }
-    setSelectedPlaces(newSelected);
-  };
-
-  const handleDeleteSelected = () => {
-    if (selectedPlaces.size === 0) {
-      Alert.alert('No Selection', 'Please select places to delete');
-      return;
-    }
-
-    Alert.alert(
-      'Delete Places',
-      `Delete ${selectedPlaces.size} place(s)?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            selectedPlaces.forEach(placeId => {
-              deletePlace(placeId);
-            });
-            setSelectedPlaces(new Set());
-            setIsEditMode(false);
-          },
-        },
-      ]
-    );
-  };
-
-  const handleAddPlace = async () => {
-    if (!formData.name.trim()) {
-      Alert.alert('Error', 'Please enter a place name');
-      return;
-    }
-    if (!formData.types || formData.types.length === 0) {
-      Alert.alert('Error', 'Please select at least one type');
-      return;
-    }
-
-    if (!currentItineraryId) {
-      Alert.alert('Error', 'Please select or create an itinerary first before adding places.');
-      return;
-    }
-
-    let latitude, longitude;
-    if (mapRegion && mapRegion.latitude && mapRegion.longitude) {
-      latitude = mapRegion.latitude;
-      longitude = mapRegion.longitude;
-    } else {
-      try {
-        const location = await Location.getCurrentPositionAsync({});
-        latitude = location.coords.latitude;
-        longitude = location.coords.longitude;
-      } catch (error) {
-        Alert.alert('Error', 'Unable to get location. Please center the map on the location and try again.');
-        return;
-      }
-    }
-
-    try {
-      await addPlace({
-        name: formData.name.trim(),
-        description: formData.description.trim(),
-        types: formData.types,
-        priorityType: formData.priorityType || formData.types[0],
-        type: formData.priorityType || formData.types[0],
-        latitude,
-        longitude,
-      }, currentItineraryId);
-
-      setFormData({ name: "", description: "", types: [], priorityType: null });
-      setShowAddModal(false);
-    } catch (error) {
-      console.error('Error adding place:', error);
-      const errorMessage = error?.message || 'Failed to add place. Please try again.';
-      Alert.alert('Error', errorMessage);
-    }
-  };
-
-  const handleToggleType = (typeKey) => {
-    setFormData(prev => {
-      const currentTypes = prev.types || [];
-      if (!currentTypes.includes(typeKey)) {
-        const newTypes = [...currentTypes, typeKey];
-        const newPriorityType = !prev.priorityType ? typeKey : prev.priorityType;
-        return { ...prev, types: newTypes, priorityType: newPriorityType };
-      } else {
-        const newTypes = currentTypes.filter(t => t !== typeKey);
-        const newPriorityType = prev.priorityType === typeKey ? (newTypes[0] || null) : prev.priorityType;
-        return { ...prev, types: newTypes, priorityType: newPriorityType };
-      }
-    });
-  };
-
-  const handleSetPriorityType = (typeKey) => {
-    setFormData(prev => ({ ...prev, priorityType: typeKey }));
+    updatePlace(place.id, {favorite: !place.favorite});
   };
 
   const renderPlaceItem = ({item}) => {
     const placeTypes = item.types || (item.type ? [item.type] : ['other']);
-    const mainType = placeTypes[0];
-    const placeType = (mainType && allTypes[mainType]) || allTypes.other || { color: '#95A5A6', icon: '📍', label: 'Other' };
-    const safePlaceType = placeType?.icon ? placeType : { color: '#95A5A6', icon: '📍', label: 'Other' };
-    const isSelected = selectedPlaces.has(item.id);
+    const mainType = item.priorityType || placeTypes[0];
+    const placeType = (mainType && allTypes[mainType]) || allTypes.other || FALLBACK_TYPE;
+    const safePlaceType = placeType?.icon ? placeType : FALLBACK_TYPE;
+    const isVisited = !!item.visited;
+    // In Favorites, show which itinerary a starred place actually belongs to
+    const sourceItinerary =
+      isFavoritesList && item.itineraryId !== currentItineraryId
+        ? itineraries.find((it) => it.id === item.itineraryId)
+        : null;
 
     return (
       <TouchableOpacity
-        style={[
-          styles.placeItem,
-          isEditMode && isSelected && styles.placeItemSelected,
-        ]}
-        onPress={() => handlePlaceToggle(item.id)}
+        style={styles.placeItem}
+        onPress={() => onPlaceSelect?.(item)}
         activeOpacity={0.7}
       >
-        {isEditMode && (
-          <View style={styles.selectionIndicator}>
-            <Text style={styles.selectionCheckmark}>
-              {isSelected ? '✓' : ''}
-            </Text>
-          </View>
-        )}
         <View
           style={[
             styles.placeTypeIndicator,
-            {backgroundColor: safePlaceType.color},
+            isVisited
+              ? {
+                  backgroundColor: 'rgba(139, 147, 168, 0.12)',
+                  borderColor: 'rgba(139, 147, 168, 0.35)',
+                }
+              : {
+                  backgroundColor: hexToRgba(safePlaceType.color, 0.16),
+                  borderColor: hexToRgba(safePlaceType.color, 0.55),
+                },
           ]}
         >
-          <Text style={styles.placeTypeIcon}>{safePlaceType.icon}</Text>
+          <Text style={[styles.placeTypeIcon, isVisited && styles.placeTypeIconVisited]}>
+            {safePlaceType.icon}
+          </Text>
         </View>
         <View style={styles.placeContent}>
-          <Text style={styles.placeName}>{item.name || "Unnamed Place"}</Text>
-          <Text style={styles.placeTypeLabel}>{safePlaceType.label}</Text>
-          {item.description && (
-            <Text
-              style={styles.placeDescription}
-              numberOfLines={1}
-            >
+          <Text style={[styles.placeName, isVisited && styles.placeNameVisited]}>
+            {item.name || "Unnamed Place"}
+          </Text>
+          <Text style={styles.placeTypeLabel} numberOfLines={1}>
+            {safePlaceType.label}
+            {sourceItinerary ? `  ·  ${sourceItinerary.icon || ''} ${sourceItinerary.name}` : ''}
+            {isVisited ? '  ·  Visited' : ''}
+          </Text>
+          {item.description ? (
+            <Text style={styles.placeDescription} numberOfLines={1}>
               {item.description}
             </Text>
-          )}
+          ) : null}
         </View>
+        <TouchableOpacity
+          style={styles.rowToggle}
+          onPress={() => handleToggleFavorite(item)}
+          hitSlop={{top: 6, bottom: 6, left: 4, right: 4}}
+        >
+          <Text style={[styles.starIcon, item.favorite && styles.starIconActive]}>
+            {item.favorite ? '★' : '☆'}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.rowToggle}
+          onPress={() => updatePlace(item.id, {[pinField]: !item[pinField]})}
+          hitSlop={{top: 6, bottom: 6, left: 4, right: 4}}
+        >
+          <Text style={[styles.pinIcon, !item[pinField] && styles.pinIconInactive]}>
+            📌
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.visitedToggle, isVisited && styles.visitedToggleActive]}
+          onPress={() => handleToggleVisited(item)}
+          hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+        >
+          <Text style={[styles.visitedToggleCheck, isVisited && styles.visitedToggleCheckActive]}>
+            ✓
+          </Text>
+        </TouchableOpacity>
       </TouchableOpacity>
     );
   };
 
   return (
-    <>
-      <View style={styles.container}>
-        <View style={styles.handle} />
-        <PanGestureHandler
-          onGestureEvent={handleGestureEvent}
-          onHandlerStateChange={handleGestureStateChange}
-          activeOffsetX={[-10, 10]}
-        >
-          <View style={styles.header}>
-            <View style={styles.itineraryBadge}>
-              <Text style={styles.itineraryIcon}>{currentItinerary?.icon || '📋'}</Text>
-            </View>
-            <View style={styles.headerContent}>
-              <Text style={styles.headerTitle}>{currentItinerary?.name || 'Places to visit'}</Text>
-              <Text style={styles.headerSubtitle}>
-                {filteredPlaces.length} places
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.closeButton}
-              onPress={onClose}
-            >
-              <Text style={styles.closeButtonText}>✕</Text>
-            </TouchableOpacity>
-          </View>
-        </PanGestureHandler>
-
-        <View style={styles.filterContainer}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterContent}
-            style={styles.filterScrollView}
+    <View style={styles.container}>
+      <PanGestureHandler
+        onHandlerStateChange={handleGestureStateChange}
+        activeOffsetX={[-10, 10]}
+      >
+        <View style={styles.header}>
+          <TouchableOpacity
+            style={styles.itineraryBadge}
+            onPress={() => setShowEditModal(true)}
+            activeOpacity={0.7}
           >
+            <Text style={styles.itineraryIcon}>{currentItinerary?.icon || '📋'}</Text>
+          </TouchableOpacity>
+          <View style={styles.headerContent}>
+            <View style={styles.headerTitleRow}>
+              <Text style={styles.headerTitle} numberOfLines={1}>
+                {currentItinerary?.name || 'Places to visit'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setShowEditModal(true)}
+                hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+              >
+                <Text style={styles.headerEditIcon}>✎</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.headerSubtitle}>
+              {unvisitedCount} planned{visitedCount > 0 ? ` · ${visitedCount} visited` : ''}
+            </Text>
+          </View>
+          <TouchableOpacity style={styles.closeButton} onPress={onClose}>
+            <Text style={styles.closeButtonText}>✕</Text>
+          </TouchableOpacity>
+        </View>
+      </PanGestureHandler>
+
+      <View style={styles.filterContainer}>
+        <DraggableScrollView
+          contentContainerStyle={styles.filterContent}
+          style={styles.filterScrollView}
+        >
+          <TouchableOpacity
+            style={[
+              styles.filterChip,
+              selectedFilter === "all" && styles.filterChipActive,
+            ]}
+            onPress={() => setSelectedFilter("all")}
+          >
+            <Text
+              style={[
+                styles.filterChipText,
+                selectedFilter === "all" && styles.filterChipTextActive,
+              ]}
+            >
+              All
+            </Text>
+          </TouchableOpacity>
+          {orderedTypes.map(([type, typeInfo]) => (
             <TouchableOpacity
+              key={type}
               style={[
                 styles.filterChip,
-                selectedFilter === "all" && styles.filterChipActive,
+                selectedFilter === type && styles.filterChipActive,
+                selectedFilter === type && typeInfo.color && {backgroundColor: typeInfo.color, borderColor: typeInfo.color},
               ]}
-              onPress={() => handleFilterPress("all")}
+              onPress={() => setSelectedFilter(type)}
+              onLongPress={() => toggleTypePinned(type)}
+              delayLongPress={350}
             >
+              {typeInfo.pinned && <Text style={styles.filterChipPin}>📌</Text>}
+              <Text style={styles.filterChipIcon}>{typeInfo.icon || '📍'}</Text>
               <Text
                 style={[
                   styles.filterChipText,
-                  selectedFilter === "all" && styles.filterChipTextActive,
+                  selectedFilter === type && styles.filterChipTextActive,
                 ]}
               >
-                All
+                {typeInfo.label || type}
               </Text>
             </TouchableOpacity>
-            {Object.entries(allTypes).map(([type, typeInfo]) => {
-              if (!typeInfo) return null;
-              return (
-                <TouchableOpacity
-                  key={type}
-                  style={[
-                    styles.filterChip,
-                    selectedFilter === type && styles.filterChipActive,
-                    selectedFilter === type && typeInfo.color && {backgroundColor: typeInfo.color},
-                  ]}
-                  onPress={() => handleFilterPress(type)}
-                >
-                  <Text style={styles.filterChipIcon}>{typeInfo.icon || '📍'}</Text>
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      selectedFilter === type && styles.filterChipTextActive,
-                    ]}
-                  >
-                    {typeInfo.label || type}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {filteredPlaces.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>No places yet</Text>
-            <Text style={styles.emptySubtext}>
-              {selectedFilter === "all"
-                ? "Add places from the map to your itinerary"
-                : `No ${allTypes[
-                    selectedFilter
-                  ]?.label.toLowerCase()} places found`}
-            </Text>
-          </View>
-        ) : (
-          <FlatList
-            data={filteredPlaces}
-            renderItem={renderPlaceItem}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
-          />
-        )}
+          ))}
+        </DraggableScrollView>
       </View>
 
-      <Modal
-        visible={showAddModal}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setShowAddModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Add Place to Itinerary</Text>
-
-            <Text style={styles.modalLabel}>Name *</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={formData.name}
-              onChangeText={(text) => setFormData({...formData, name: text})}
-              placeholder="Enter place name"
-              placeholderTextColor="#666"
-            />
-
-            <Text style={styles.modalLabel}>Types (select multiple, hold to set priority)</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.modalTypeContainer}
-            >
-              {Object.entries(allTypes).map(([type, typeInfo]) => {
-                if (!typeInfo) return null;
-                const isSelected = formData.types.includes(type);
-                const isPriority = formData.priorityType === type;
-                return (
-                  <TouchableOpacity
-                    key={type}
-                    style={[
-                      styles.modalTypeOption,
-                      isSelected && typeInfo.color && { backgroundColor: typeInfo.color, opacity: 0.8 },
-                      isPriority && styles.priorityType,
-                    ]}
-                    onPress={() => handleToggleType(type)}
-                    onLongPress={() => {
-                      if (isSelected) {
-                        handleSetPriorityType(type);
-                      }
-                    }}
-                  >
-                    <Text style={styles.modalTypeIcon}>{typeInfo.icon || '📍'}</Text>
-                    <Text style={styles.modalTypeText}>{typeInfo.label || type}</Text>
-                    {isPriority && isSelected && <Text style={styles.priorityBadge}>★</Text>}
-                  </TouchableOpacity>
-                );
-              })}
-              <TouchableOpacity
-                style={styles.addTypeButton}
-                onPress={() => setShowTypeCreateModal(true)}
-              >
-                <Text style={styles.addTypeButtonText}>+ New Type</Text>
-              </TouchableOpacity>
-            </ScrollView>
-            {formData.priorityType && (
-              <Text style={styles.priorityHint}>
-                Priority: {allTypes[formData.priorityType]?.label || formData.priorityType}
-              </Text>
-            )}
-
-            <Text style={styles.modalLabel}>Description</Text>
-            <TextInput
-              style={[styles.modalInput, styles.modalTextArea]}
-              value={formData.description}
-              onChangeText={(text) => setFormData({...formData, description: text})}
-              placeholder="Add a description (optional)"
-              placeholderTextColor="#666"
-              multiline
-              numberOfLines={4}
-            />
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={[styles.modalButton, styles.modalCancelButton]}
-                onPress={() => setShowAddModal(false)}
-              >
-                <Text style={styles.modalCancelButtonText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.modalButton,
-                  formData.types.length === 0 ? styles.modalSaveButtonDisabled : styles.modalSaveButton
-                ]}
-                onPress={handleAddPlace}
-                disabled={formData.types.length === 0}
-              >
-                <Text style={[
-                  styles.modalSaveButtonText,
-                  formData.types.length === 0 && styles.modalSaveButtonTextDisabled
-                ]}>Add Place</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+      {filteredPlaces.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyIcon}>
+            {visitedFilter === 'visited' ? '🏁' : '🗺️'}
+          </Text>
+          <Text style={styles.emptyText}>
+            {visitedFilter === 'visited' ? 'No visited places yet' : 'No places yet'}
+          </Text>
+          <Text style={styles.emptySubtext}>
+            {visitedFilter === 'visited'
+              ? 'Check off places as you visit them'
+              : selectedFilter === "all"
+              ? "Add places from the map to your itinerary"
+              : `No ${allTypes[selectedFilter]?.label?.toLowerCase() || ''} places found`}
+          </Text>
         </View>
-      </Modal>
-      <TypeCreateModal
-        visible={showTypeCreateModal}
-        onClose={() => setShowTypeCreateModal(false)}
-        onTypeCreated={(typeKey) => {
-          if (!formData.types.includes(typeKey)) {
-            handleToggleType(typeKey);
-          }
-          setShowTypeCreateModal(false);
-        }}
+      ) : (
+        <FlatList
+          data={filteredPlaces}
+          renderItem={renderPlaceItem}
+          keyExtractor={(item) => item.id}
+          style={styles.list}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+        />
+      )}
+
+      <View style={styles.segmentFooter}>
+        <View style={styles.segmentContainer}>
+          {VISITED_OPTIONS.map((option) => {
+            const isActive = visitedFilter === option.key;
+            return (
+              <TouchableOpacity
+                key={option.key}
+                style={[styles.segment, isActive && styles.segmentActive]}
+                onPress={() => setVisitedFilter(option.key)}
+              >
+                <Text style={[styles.segmentText, isActive && styles.segmentTextActive]}>
+                  {option.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
+      <ItineraryEditModal
+        visible={showEditModal}
+        onClose={() => setShowEditModal(false)}
+        itinerary={currentItinerary}
       />
-    </>
+    </View>
   );
 }

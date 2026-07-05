@@ -10,18 +10,21 @@ export const useFilter = () => {
   return context;
 };
 
+// visitedFilter: 'unvisited' (default) | 'visited' | 'all'
 export const FilterProvider = ({ children }) => {
   const [selectedFilter, setSelectedFilter] = useState('all');
+  const [visitedFilter, setVisitedFilter] = useState('unvisited');
 
   return (
     <FilterContext.Provider
       value={{
         selectedFilter,
         setSelectedFilter,
+        visitedFilter,
+        setVisitedFilter,
       }}
     >
       {children}
     </FilterContext.Provider>
   );
 };
-

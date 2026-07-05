@@ -200,7 +200,7 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
   return (
     <View style={styles.container}>
       <View style={styles.searchContainer}>
-        <View style={styles.inputWrapper}>
+        <View style={[styles.inputWrapper, isFocused && styles.inputWrapperFocused]}>
           <TextInput
             ref={inputRef}
             style={styles.searchInput}
@@ -243,6 +243,7 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
           removeClippedSubviews={false}
           nestedScrollEnabled={true}
           scrollEnabled={!loadingDetails}
+          showsVerticalScrollIndicator={false}
         />
       )}
 

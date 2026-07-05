@@ -5,11 +5,13 @@ import {
   Modal,
   TouchableOpacity,
   TextInput,
-  ScrollView,
   StyleSheet,
   Alert,
 } from 'react-native';
 import { useTypes } from '../TypeContext';
+import Button from '../Button';
+import DraggableScrollView from '../DraggableScrollView';
+import { COLORS, BLUR_BACKDROP } from '../../constants/theme';
 
 const COLOR_OPTIONS = [
   '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', '#98D8C8', '#95A5A6',
@@ -94,11 +96,7 @@ export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
           />
 
           <Text style={styles.label}>Color</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.colorContainer}
-          >
+          <DraggableScrollView contentContainerStyle={styles.colorContainer}>
             {COLOR_OPTIONS.map((color, index) => (
               <TouchableOpacity
                 key={index}
@@ -114,21 +112,21 @@ export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
                 )}
               </TouchableOpacity>
             ))}
-          </ScrollView>
+          </DraggableScrollView>
 
           <View style={styles.actions}>
-            <TouchableOpacity
-              style={[styles.button, styles.cancelButton]}
+            <Button
+              label="Cancel"
+              variant="neutral"
               onPress={handleClose}
-            >
-              <Text style={styles.cancelButtonText}>Cancel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.button, styles.createButton]}
+              style={styles.actionButton}
+            />
+            <Button
+              label="Create"
+              variant="primary"
               onPress={handleCreate}
-            >
-              <Text style={styles.createButtonText}>Create</Text>
-            </TouchableOpacity>
+              style={styles.actionButton}
+            />
           </View>
         </View>
       </View>
@@ -139,12 +137,13 @@ export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: 'rgba(8, 10, 18, 0.55)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   modal: {
-    backgroundColor: '#1E1E1E',
+    backgroundColor: 'rgba(26, 30, 45, 0.94)',
+    ...BLUR_BACKDROP,
     borderRadius: 16,
     padding: 24,
     width: '85%',
@@ -167,11 +166,11 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: '#444',
-    borderRadius: 8,
+    borderColor: COLORS.border,
+    borderRadius: 10,
     padding: 12,
     fontSize: 16,
-    backgroundColor: '#2C2C2C',
+    backgroundColor: COLORS.surface,
     color: '#FFF',
   },
   colorContainer: {
@@ -201,29 +200,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: 24,
+    gap: 12,
   },
-  button: {
+  actionButton: {
     flex: 1,
-    padding: 14,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  cancelButton: {
-    backgroundColor: '#2C2C2C',
-    marginRight: 12,
-  },
-  createButton: {
-    backgroundColor: '#007AFF',
-  },
-  cancelButtonText: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  createButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
   },
 });
 

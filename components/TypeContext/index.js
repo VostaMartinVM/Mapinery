@@ -177,6 +177,24 @@ export const TypeProvider = ({children}) => {
     }
   };
 
+  // Pin/unpin a type (works for default and custom types alike — the whole
+  // types map is persisted, so the flag survives on default types too)
+  const toggleTypePinned = async (typeKey) => {
+    const current = allTypes[typeKey];
+    if (!current) return;
+    const newAllTypes = {
+      ...allTypes,
+      [typeKey]: {...current, pinned: !current.pinned},
+    };
+    setAllTypes(newAllTypes);
+    try {
+      await saveAllTypes(newAllTypes);
+    } catch (error) {
+      setAllTypes(allTypes);
+      throw error;
+    }
+  };
+
   const getAllTypes = () => {
     return Object.keys(allTypes).length > 0 ? allTypes : DEFAULT_PLACE_TYPES;
   };
@@ -188,6 +206,7 @@ export const TypeProvider = ({children}) => {
         addCustomType,
         updateCustomType,
         deleteCustomType,
+        toggleTypePinned,
         getAllTypes,
         isLoading,
       }}

@@ -1,26 +1,19 @@
 import { StyleSheet } from 'react-native';
+import { COLORS, EMOJI_FONT } from '../../constants/theme';
 
 export default StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#1E1E1E',
-  },
-  handle: {
-    width: 40,
-    height: 4,
-    backgroundColor: '#666',
-    borderRadius: 2,
-    alignSelf: 'center',
-    marginTop: 8,
-    marginBottom: 4,
+    backgroundColor: 'transparent',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingTop: 4,
+    paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#333',
+    borderBottomColor: COLORS.border,
   },
   headerContent: {
     flex: 1,
@@ -28,28 +21,28 @@ export default StyleSheet.create({
     minWidth: 0,
   },
   title: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#FFF',
+    fontSize: 19,
+    fontWeight: '700',
+    color: COLORS.text,
     flexShrink: 1,
   },
   subtitle: {
-    fontSize: 14,
-    color: '#AAA',
-    marginTop: 2,
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginTop: 3,
   },
   closeButton: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#2C2C2C',
+    backgroundColor: COLORS.surface,
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 12,
   },
   closeButtonText: {
-    fontSize: 18,
-    color: '#FFF',
+    fontSize: 15,
+    color: COLORS.textSecondary,
   },
   contentWrapper: {
     flex: 1,
@@ -65,15 +58,50 @@ export default StyleSheet.create({
     marginBottom: 24,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
-    color: '#FFF',
+    color: COLORS.text,
     marginBottom: 8,
   },
   infoText: {
     fontSize: 14,
-    color: '#CCC',
-    marginBottom: 6,
+    color: '#C9D0E3',
+    marginBottom: 8,
+    lineHeight: 20,
+  },
+  infoLink: {
+    color: COLORS.accent,
+    textDecorationLine: 'underline',
+  },
+  photoStrip: {
+    flexDirection: 'row',
+    marginBottom: 16,
+  },
+  photo: {
+    width: 170,
+    height: 115,
+    borderRadius: 12,
+    marginRight: 10,
+    backgroundColor: COLORS.surface,
+  },
+  openText: {
+    color: COLORS.success,
+    fontWeight: '600',
+  },
+  closedText: {
+    color: COLORS.danger,
+    fontWeight: '600',
+  },
+  closedWarning: {
+    fontSize: 14,
+    color: COLORS.danger,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  hoursText: {
+    fontSize: 13,
+    color: '#AEB6CC',
+    marginBottom: 4,
   },
   typeContainer: {
     flexDirection: 'row',
@@ -83,33 +111,38 @@ export default StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: '#2C2C2C',
+    backgroundColor: COLORS.surface,
     marginRight: 8,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#444',
+    borderColor: COLORS.border,
   },
   typeOptionIcon: {
+    ...EMOJI_FONT,
     fontSize: 16,
     marginRight: 6,
   },
   typeOptionText: {
     fontSize: 14,
-    color: '#FFF',
+    color: COLORS.text,
+  },
+  itineraryChipSelected: {
+    backgroundColor: COLORS.accent,
+    borderColor: COLORS.accent,
   },
   priorityType: {
     borderWidth: 2,
-    borderColor: '#FFD700',
+    borderColor: COLORS.gold,
   },
   priorityBadge: {
     fontSize: 12,
-    color: '#FFD700',
+    color: COLORS.gold,
     marginLeft: 4,
   },
   priorityHint: {
     fontSize: 12,
-    color: '#AAA',
+    color: COLORS.textSecondary,
     marginTop: 4,
     fontStyle: 'italic',
   },
@@ -117,11 +150,11 @@ export default StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: '#007AFF',
+    backgroundColor: COLORS.accent,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#007AFF',
+    borderColor: COLORS.accent,
     marginLeft: 8,
   },
   addTypeButtonText: {
@@ -131,12 +164,12 @@ export default StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: '#444',
-    borderRadius: 8,
+    borderColor: COLORS.border,
+    borderRadius: 10,
     padding: 12,
     fontSize: 16,
-    backgroundColor: '#2C2C2C',
-    color: '#FFF',
+    backgroundColor: COLORS.surface,
+    color: COLORS.text,
   },
   textArea: {
     minHeight: 120,
@@ -152,34 +185,32 @@ export default StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 20,
     paddingVertical: 12,
-    backgroundColor: '#1E1E1E',
-    borderTopWidth: 1,
-    borderTopColor: '#333',
+    backgroundColor: 'transparent',
   },
   actionButton: {
     flex: 1,
-    maxWidth: 120,
-    height: 44,
-    borderRadius: 22,
+    maxWidth: 180,
+  },
+  addAction: {
+    flex: 1,
+    maxWidth: 240,
+  },
+  tonalButton: {
+    height: 42,
+    borderRadius: 12,
+    paddingHorizontal: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cancelButton: {
-    backgroundColor: '#2C2C2C',
-  },
-  saveButton: {
-    backgroundColor: '#007AFF',
-  },
-  saveButtonDisabled: {
-    backgroundColor: '#555',
-    opacity: 0.5,
-  },
-  actionButtonTextLabel: {
-    fontSize: 16,
+  tonalButtonText: {
+    fontSize: 14,
     fontWeight: '600',
-    color: '#FFF',
   },
-  actionButtonTextDisabled: {
-    color: '#999',
+  // Solid, pre-blended with the sheet background so content can't show through
+  tonalAccent: {
+    backgroundColor: '#1F2C4A',
+  },
+  tonalAccentText: {
+    color: COLORS.accent,
   },
 });

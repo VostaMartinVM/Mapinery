@@ -8,40 +8,16 @@ import {
   StyleSheet,
   Alert,
   TextInput,
-  ScrollView,
   Dimensions,
   Animated,
 } from "react-native";
 import {useItineraries} from "../ItineraryContext";
+import Button from "../Button";
+import DraggableScrollView from "../DraggableScrollView";
+import {ITINERARY_ICONS} from "../../constants/itineraryIcons";
+import {COLORS, BLUR_BACKDROP} from "../../constants/theme";
 
 const {width: SCREEN_WIDTH, height: SCREEN_HEIGHT} = Dimensions.get("window");
-
-const ITINERARY_ICONS = [
-  "📋",
-  "🗺️",
-  "✈️",
-  "🏖️",
-  "🏔️",
-  "🏙️",
-  "🌆",
-  "🎯",
-  "🎨",
-  "🍽️",
-  "☕",
-  "🏨",
-  "🛍️",
-  "🎭",
-  "🏛️",
-  "🌉",
-  "🌴",
-  "❄️",
-  "🌸",
-  "🍂",
-  "⭐",
-  "❤️",
-  "💙",
-  "💚",
-];
 
 export default function ItineraryListModal({visible, onClose}) {
   const {
@@ -129,6 +105,14 @@ export default function ItineraryListModal({visible, onClose}) {
   const handleDeleteSelected = () => {
     if (selectedItineraries.size === 0) {
       Alert.alert("No Selection", "Please select itineraries to delete");
+      return;
+    }
+
+    const favoritesSelected = itineraries.some(
+      (it) => it.isFavorites && selectedItineraries.has(it.id)
+    );
+    if (favoritesSelected) {
+      Alert.alert("Error", "The Favorites list cannot be deleted");
       return;
     }
 
@@ -272,18 +256,14 @@ export default function ItineraryListModal({visible, onClose}) {
                         setCreateFormData({...createFormData, name: text})
                       }
                       placeholder="Enter itinerary name"
-                      placeholderTextColor="#666"
+                      placeholderTextColor="#6E7791"
                       autoFocus
                     />
                   </View>
 
                   <View>
                     <Text style={styles.label}>Icon</Text>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.iconContainer}
-                    >
+                    <DraggableScrollView contentContainerStyle={styles.iconContainer}>
                       {ITINERARY_ICONS.map((icon, index) => (
                         <TouchableOpacity
                           key={index}
@@ -299,22 +279,22 @@ export default function ItineraryListModal({visible, onClose}) {
                           <Text style={styles.iconText}>{icon}</Text>
                         </TouchableOpacity>
                       ))}
-                    </ScrollView>
+                    </DraggableScrollView>
                   </View>
 
                   <View style={styles.createActions}>
-                    <TouchableOpacity
-                      style={[styles.button, styles.cancelButton]}
+                    <Button
+                      label="Cancel"
+                      variant="neutral"
                       onPress={handleCancelCreate}
-                    >
-                      <Text style={styles.cancelButtonText}>Cancel</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.button, styles.createButton]}
+                      style={styles.createActionButton}
+                    />
+                    <Button
+                      label="Create"
+                      variant="primary"
                       onPress={handleCreate}
-                    >
-                      <Text style={styles.createButtonText}>Create</Text>
-                    </TouchableOpacity>
+                      style={styles.createActionButton}
+                    />
                   </View>
                 </View>
               </View>
@@ -333,54 +313,37 @@ export default function ItineraryListModal({visible, onClose}) {
                 <View style={styles.bottomActions}>
                   {isEditMode ? (
                     <>
-                      <TouchableOpacity
-                        style={[
-                          styles.bottomActionButton,
-                          styles.deleteActionButton,
-                        ]}
+                      <Button
+                        icon="🗑️"
+                        label="Delete"
+                        variant="danger"
                         onPress={handleDeleteSelected}
                         disabled={selectedItineraries.size === 0}
-                      >
-                        <Text style={styles.bottomActionButtonText}>
-                          🗑️ Delete
-                        </Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[
-                          styles.bottomActionButton,
-                          styles.cancelActionButton,
-                        ]}
+                        style={styles.bottomActionButton}
+                      />
+                      <Button
+                        label="Cancel"
+                        variant="neutral"
                         onPress={handleCancelEdit}
-                      >
-                        <Text style={styles.bottomActionButtonText}>
-                          Cancel
-                        </Text>
-                      </TouchableOpacity>
+                        style={styles.bottomActionButton}
+                      />
                     </>
                   ) : (
                     <>
-                      <TouchableOpacity
-                        style={[
-                          styles.bottomActionButton,
-                          styles.addActionButton,
-                        ]}
+                      <Button
+                        icon="➕"
+                        label="Add"
+                        variant="primary"
                         onPress={handleAddPress}
-                      >
-                        <Text style={styles.bottomActionButtonText}>
-                          ➕ Add
-                        </Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[
-                          styles.bottomActionButton,
-                          styles.editActionButton,
-                        ]}
+                        style={styles.bottomActionButton}
+                      />
+                      <Button
+                        icon="✏️"
+                        label="Edit"
+                        variant="neutral"
                         onPress={handleEditPress}
-                      >
-                        <Text style={styles.bottomActionButtonText}>
-                          ✏️ Edit
-                        </Text>
-                      </TouchableOpacity>
+                        style={styles.bottomActionButton}
+                      />
                     </>
                   )}
                 </View>
@@ -405,7 +368,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(0, 0, 0, 0.7)",
+    backgroundColor: "rgba(8, 10, 18, 0.55)",
   },
   modalWrapper: {
     flex: 1,
@@ -413,8 +376,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   modal: {
-    backgroundColor: "#1E1E1E",
-    borderRadius: 16,
+    backgroundColor: "rgba(26, 30, 45, 0.94)",
+    ...BLUR_BACKDROP,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(93, 118, 203, 0.22)",
     width: "85%",
     maxWidth: 400,
     height: "55%",
@@ -458,26 +424,26 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 12,
     marginBottom: 8,
-    backgroundColor: "#2C2C2C",
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: COLORS.border,
   },
   itemActive: {
-    backgroundColor: "#2C3E50",
-    borderColor: "#007AFF",
+    backgroundColor: "rgba(76, 141, 255, 0.18)",
+    borderColor: COLORS.accent,
   },
   itemSelected: {
-    borderColor: "#007AFF",
+    borderColor: COLORS.accent,
     borderWidth: 2,
-    backgroundColor: "#2A2A3A",
+    backgroundColor: COLORS.surfaceActive,
   },
   selectionIndicator: {
     width: 24,
     height: 24,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: "#007AFF",
-    backgroundColor: "#007AFF",
+    borderColor: COLORS.accent,
+    backgroundColor: COLORS.accent,
     justifyContent: "center",
     alignItems: "center",
     marginRight: 12,
@@ -500,11 +466,11 @@ const styles = StyleSheet.create({
     color: "#FFF",
   },
   nameActive: {
-    color: "#007AFF",
+    color: COLORS.accent,
   },
   currentLabel: {
     fontSize: 12,
-    color: "#007AFF",
+    color: COLORS.accent,
     marginTop: 4,
   },
   bottomActions: {
@@ -513,32 +479,10 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 24,
     gap: 8,
-    backgroundColor: "#1E1E1E",
+    backgroundColor: "transparent",
   },
   bottomActionButton: {
     flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  addActionButton: {
-    backgroundColor: "#007AFF",
-  },
-  editActionButton: {
-    backgroundColor: "#007AFF",
-  },
-  deleteActionButton: {
-    backgroundColor: "#FF5252",
-  },
-  cancelActionButton: {
-    backgroundColor: "#2C2C2C",
-  },
-  bottomActionButtonText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#FFF",
   },
   createContentWrapper: {
     flex: 1,
@@ -557,12 +501,12 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: "#444",
-    borderRadius: 8,
+    borderColor: COLORS.border,
+    borderRadius: 10,
     padding: 12,
     fontSize: 16,
     marginBottom: 24,
-    backgroundColor: "#2C2C2C",
+    backgroundColor: COLORS.surface,
     color: "#FFF",
   },
   iconContainer: {
@@ -574,16 +518,16 @@ const styles = StyleSheet.create({
     width: 50,
     height: 50,
     borderRadius: 25,
-    backgroundColor: "#2C2C2C",
+    backgroundColor: COLORS.surface,
     justifyContent: "center",
     alignItems: "center",
     marginRight: 12,
     borderWidth: 1,
-    borderColor: "#444",
+    borderColor: COLORS.border,
   },
   iconOptionSelected: {
-    backgroundColor: "#007AFF",
-    borderColor: "#007AFF",
+    backgroundColor: COLORS.accent,
+    borderColor: COLORS.accent,
   },
   iconText: {
     fontSize: 24,
@@ -594,26 +538,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     gap: 12,
   },
-  button: {
+  createActionButton: {
     flex: 1,
-    padding: 14,
-    borderRadius: 8,
-    alignItems: "center",
-  },
-  cancelButton: {
-    backgroundColor: "#2C2C2C",
-  },
-  createButton: {
-    backgroundColor: "#007AFF",
-  },
-  cancelButtonText: {
-    color: "#FFF",
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  createButtonText: {
-    color: "#FFF",
-    fontSize: 16,
-    fontWeight: "600",
   },
 });
