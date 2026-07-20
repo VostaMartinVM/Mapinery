@@ -3,47 +3,52 @@ import {
   View,
   Text,
   Modal,
-  TouchableOpacity,
   TextInput,
   StyleSheet,
-  Alert,
 } from 'react-native';
+import { showAlert } from '../../utils/dialog';
 import { useTypes } from '../TypeContext';
 import Button from '../Button';
-import DraggableScrollView from '../DraggableScrollView';
-import { COLORS, BLUR_BACKDROP } from '../../constants/theme';
+import RgbColorPicker, { toHex } from '../RgbColorPicker';
+import { useTheme, useThemedStyles } from '../ThemeContext';
+import { BLUR_BACKDROP } from '../../constants/theme';
 
-const COLOR_OPTIONS = [
-  '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', '#98D8C8', '#95A5A6',
-  '#FFD93D', '#6BCB77', '#4D96FF', '#9B59B6', '#E17055', '#00B894',
-  '#FD79A8', '#FDCB6E', '#E84393', '#00CEC9', '#A29BFE', '#6C5CE7',
-];
+const DEFAULT_RGB = { r: 255, g: 107, b: 107 }; // #FF6B6B
 
 export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
   const { addCustomType, getAllTypes } = useTypes();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [typeName, setTypeName] = useState('');
   const [typeIcon, setTypeIcon] = useState('📍');
-  const [selectedColor, setSelectedColor] = useState(COLOR_OPTIONS[0]);
+  const [rgb, setRgb] = useState(DEFAULT_RGB);
 
   const allTypes = getAllTypes();
+  const hex = toHex(rgb);
+
+  const resetForm = () => {
+    setTypeName('');
+    setTypeIcon('📍');
+    setRgb(DEFAULT_RGB);
+  };
 
   const handleCreate = () => {
     if (!typeName.trim()) {
-      Alert.alert('Error', 'Please enter a type name');
+      showAlert('Error', 'Please enter a type name');
       return;
     }
 
     const typeKey = typeName.trim().toLowerCase().replace(/\s+/g, '_');
 
     if (allTypes[typeKey]) {
-      Alert.alert('Error', 'A type with this name already exists');
+      showAlert('Error', 'A type with this name already exists');
       return;
     }
 
     const newType = {
       label: typeName.trim(),
       icon: typeIcon || '📍',
-      color: selectedColor,
+      color: hex,
     };
 
     addCustomType(typeKey, newType);
@@ -52,16 +57,12 @@ export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
       onTypeCreated(typeKey);
     }
 
-    setTypeName('');
-    setTypeIcon('📍');
-    setSelectedColor(COLOR_OPTIONS[0]);
+    resetForm();
     onClose();
   };
 
   const handleClose = () => {
-    setTypeName('');
-    setTypeIcon('📍');
-    setSelectedColor(COLOR_OPTIONS[0]);
+    resetForm();
     onClose();
   };
 
@@ -82,7 +83,7 @@ export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
             value={typeName}
             onChangeText={setTypeName}
             placeholder="Enter type name (e.g., Museum, Park)"
-            placeholderTextColor="#666"
+            placeholderTextColor={colors.textMuted}
           />
 
           <Text style={styles.label}>Icon (Emoji)</Text>
@@ -91,28 +92,12 @@ export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
             value={typeIcon}
             onChangeText={setTypeIcon}
             placeholder="📍"
-            placeholderTextColor="#666"
+            placeholderTextColor={colors.textMuted}
             maxLength={2}
           />
 
           <Text style={styles.label}>Color</Text>
-          <DraggableScrollView contentContainerStyle={styles.colorContainer}>
-            {COLOR_OPTIONS.map((color, index) => (
-              <TouchableOpacity
-                key={index}
-                style={[
-                  styles.colorOption,
-                  { backgroundColor: color },
-                  selectedColor === color && styles.colorOptionSelected,
-                ]}
-                onPress={() => setSelectedColor(color)}
-              >
-                {selectedColor === color && (
-                  <Text style={styles.checkmark}>✓</Text>
-                )}
-              </TouchableOpacity>
-            ))}
-          </DraggableScrollView>
+          <RgbColorPicker value={rgb} onChange={setRgb} />
 
           <View style={styles.actions}>
             <Button
@@ -134,15 +119,15 @@ export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c) => StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(8, 10, 18, 0.55)',
+    backgroundColor: c.overlay,
     justifyContent: 'center',
     alignItems: 'center',
   },
   modal: {
-    backgroundColor: 'rgba(26, 30, 45, 0.94)',
+    backgroundColor: c.modalBg,
     ...BLUR_BACKDROP,
     borderRadius: 16,
     padding: 24,
@@ -155,46 +140,23 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginBottom: 24,
     textAlign: 'center',
-    color: '#FFF',
+    color: c.text,
   },
   label: {
     fontSize: 16,
     fontWeight: '600',
     marginBottom: 8,
     marginTop: 16,
-    color: '#FFF',
+    color: c.text,
   },
   input: {
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: c.border,
     borderRadius: 10,
     padding: 12,
     fontSize: 16,
-    backgroundColor: COLORS.surface,
-    color: '#FFF',
-  },
-  colorContainer: {
-    flexDirection: 'row',
-    paddingVertical: 8,
-    marginBottom: 8,
-  },
-  colorOption: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    marginRight: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  colorOptionSelected: {
-    borderColor: '#FFF',
-  },
-  checkmark: {
-    color: '#FFF',
-    fontSize: 20,
-    fontWeight: 'bold',
+    backgroundColor: c.surface,
+    color: c.text,
   },
   actions: {
     flexDirection: 'row',
@@ -206,4 +168,3 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 });
-

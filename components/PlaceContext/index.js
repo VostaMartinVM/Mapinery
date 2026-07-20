@@ -6,8 +6,8 @@ import React, {
   useRef,
 } from "react";
 import firestoreService from "../../utils/firebase";
+import {useItineraries} from "../ItineraryContext";
 
-const COLLECTION_NAME = "places";
 const PlaceContext = createContext();
 
 export const usePlaces = () => {
@@ -19,53 +19,23 @@ export const usePlaces = () => {
 };
 
 export const PlaceProvider = ({children}) => {
+  const {itineraries} = useItineraries();
   const [places, setPlaces] = useState([]);
   const [selectedPlace, setSelectedPlace] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const unsubscribeRef = useRef(null);
 
-  const migratePlacesToItinerary = async (defaultItineraryId) => {
-    if (!defaultItineraryId) return;
-
-    const unassignedPlaces = places.filter((place) => !place.itineraryId);
-    if (unassignedPlaces.length === 0) return;
-
-    for (const place of unassignedPlaces) {
-      try {
-        await firestoreService.setDocument(COLLECTION_NAME, place.id, {
-          ...place,
-          itineraryId: defaultItineraryId,
-        });
-      } catch (error) {
-        console.error("Error migrating place:", error);
-      }
-    }
-  };
-
   useEffect(() => {
-    const initializePlaces = () => {
-      try {
-        unsubscribeRef.current = firestoreService.subscribeToCollection(
-          COLLECTION_NAME,
-          (data) => {
-            try {
-              setPlaces(data || []);
-              setIsLoading(false);
-            } catch (error) {
-              console.error("Error processing places data:", error);
-              setPlaces([]);
-              setIsLoading(false);
-            }
-          }
-        );
-      } catch (error) {
-        console.error("Error initializing places:", error);
-        setPlaces([]);
+    try {
+      unsubscribeRef.current = firestoreService.subscribeToMyPlaces((data) => {
+        setPlaces(data || []);
         setIsLoading(false);
-      }
-    };
-
-    initializePlaces();
+      });
+    } catch (error) {
+      console.error("Error initializing places:", error);
+      setPlaces([]);
+      setIsLoading(false);
+    }
 
     return () => {
       if (unsubscribeRef.current) {
@@ -74,28 +44,34 @@ export const PlaceProvider = ({children}) => {
     };
   }, []);
 
+  // Places carry a denormalized copy of their itinerary's memberIds so the
+  // collectionGroup subscription above can find them.
+  const memberIdsFor = (itineraryId) => {
+    const itinerary = itineraries.find((it) => it.id === itineraryId);
+    return itinerary?.memberIds || [];
+  };
+
   const addPlace = async (place, itineraryId = null) => {
     const finalItineraryId = itineraryId || place.itineraryId;
     if (!finalItineraryId) {
-      const error = new Error("Cannot add place without itineraryId. Please select or create an itinerary first.");
+      const error = new Error(
+        "Cannot add place without itineraryId. Please select or create an itinerary first."
+      );
       console.error("Cannot add place without itineraryId");
       throw error;
     }
 
     const newPlace = {
       id: Date.now().toString(),
-      itineraryId: finalItineraryId,
       types: place.types || (place.type ? [place.type] : ["other"]),
       ...place,
+      itineraryId: finalItineraryId,
+      memberIds: memberIdsFor(finalItineraryId),
       createdAt: new Date().toISOString(),
     };
 
     try {
-      await firestoreService.setDocument(
-        COLLECTION_NAME,
-        newPlace.id,
-        newPlace
-      );
+      await firestoreService.setPlace(finalItineraryId, newPlace.id, newPlace);
       return newPlace;
     } catch (error) {
       console.error("Error adding place:", error);
@@ -107,7 +83,7 @@ export const PlaceProvider = ({children}) => {
     try {
       const existingPlace = places.find((p) => p.id === id);
       if (existingPlace) {
-        await firestoreService.setDocument(COLLECTION_NAME, id, {
+        await firestoreService.setPlace(existingPlace.itineraryId, id, {
           ...existingPlace,
           ...updates,
         });
@@ -123,7 +99,10 @@ export const PlaceProvider = ({children}) => {
 
   const deletePlace = async (id) => {
     try {
-      await firestoreService.deleteDocument(COLLECTION_NAME, id);
+      const existingPlace = places.find((p) => p.id === id);
+      if (existingPlace) {
+        await firestoreService.deletePlaceDoc(existingPlace.itineraryId, id);
+      }
       if (selectedPlace?.id === id) {
         setSelectedPlace(null);
       }
@@ -151,7 +130,6 @@ export const PlaceProvider = ({children}) => {
         deletePlace,
         selectPlace,
         clearSelection,
-        migratePlacesToItinerary,
         isLoading,
       }}
     >

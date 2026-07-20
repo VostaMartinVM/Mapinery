@@ -1,14 +1,14 @@
 import {StyleSheet} from "react-native";
-import {COLORS, BLUR_BACKDROP} from "../../constants/theme";
+import {BLUR_BACKDROP} from "../../constants/theme";
 
-export default StyleSheet.create({
+export default (c) => StyleSheet.create({
   overlay: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(8, 10, 18, 0.45)",
+    backgroundColor: c.overlay,
     zIndex: 998,
   },
   sheet: {
@@ -17,13 +17,13 @@ export default StyleSheet.create({
     left: 0,
     right: 0,
     height: "65%",
-    backgroundColor: COLORS.sheetBg,
+    backgroundColor: c.sheetBg,
     ...BLUR_BACKDROP,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: "rgba(93, 118, 203, 0.22)",
+    borderColor: c.modalBorder,
     shadowColor: "#000",
     shadowOffset: {width: 0, height: -4},
     shadowOpacity: 0.4,
@@ -40,7 +40,7 @@ export default StyleSheet.create({
   handle: {
     width: 36,
     height: 5,
-    backgroundColor: "#4A5370",
+    backgroundColor: c.borderLight,
     borderRadius: 3,
   },
   content: {

@@ -16,10 +16,14 @@ import {
   Platform,
 } from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
+import {Feather} from "@expo/vector-icons";
 import {searchPlaces, getPlaceDetails} from "../../utils/placesApi";
-import styles from "./styles";
+import {useTheme, useThemedStyles} from "../ThemeContext";
+import createStyles from "./styles";
 
 const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
+  const {colors} = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -161,7 +165,7 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
         {loadingDetails && (
           <ActivityIndicator
             size="small"
-            color="#2196F3"
+            color={colors.accent}
             style={styles.itemLoading}
           />
         )}
@@ -209,7 +213,7 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
             onChangeText={setQuery}
             onFocus={handleInputFocus}
             onBlur={handleInputBlur}
-            placeholderTextColor="#666"
+            placeholderTextColor={colors.textMuted}
           />
           {query.length > 0 && (
             <TouchableOpacity
@@ -217,7 +221,7 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
               onPress={handleClose}
               hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
             >
-              <Text style={styles.closeButtonText}>✕</Text>
+              <Feather name="x" size={15} color={colors.textSecondary} />
             </TouchableOpacity>
           )}
         </View>
@@ -227,7 +231,7 @@ const PlacesSearch = forwardRef(({onPlaceSelect, onClose, mapRegion}, ref) => {
         <View style={styles.loadingContainer}>
           <ActivityIndicator
             size="small"
-            color="#2196F3"
+            color={colors.accent}
           />
           <Text style={styles.loadingText}>Searching...</Text>
         </View>

@@ -2,10 +2,17 @@ import React, {useState, useCallback, useRef} from "react";
 import {View, StatusBar, Text} from "react-native";
 import {GestureHandlerRootView} from "react-native-gesture-handler";
 import {SafeAreaProvider} from "react-native-safe-area-context";
+import {AuthProvider, useAuth} from "./components/AuthContext";
+import {
+  ThemeProvider,
+  useTheme,
+  useThemedStyles,
+} from "./components/ThemeContext";
 import {ItineraryProvider, useItineraries} from "./components/ItineraryContext";
 import {TypeProvider, useTypes} from "./components/TypeContext";
 import {FilterProvider} from "./components/FilterContext";
 import {PlaceProvider, usePlaces} from "./components/PlaceContext";
+import LoginScreen from "./components/LoginScreen";
 import MapViewComponent from "./components/MapView";
 import PlaceDetail from "./components/PlaceDetail";
 import PlacesSearch from "./components/PlacesSearch";
@@ -13,25 +20,31 @@ import GooglePlaceAdder from "./components/GooglePlaceAdder";
 import ItineraryMenu from "./components/ItineraryMenu";
 import ItineraryButton from "./components/ItineraryButton";
 import LocationButton from "./components/LocationButton";
+import SettingsButton from "./components/SettingsButton";
+import InviteNotifications from "./components/InviteNotifications";
 import VisitedFilterBar from "./components/VisitedFilterBar";
 import BottomSheet from "./components/BottomSheet";
 import ErrorBoundary from "./components/ErrorBoundary";
+import AppDialog from "./components/AppDialog";
 import * as Location from "expo-location";
 import {findNearbyPlaces, getPlaceDetails} from "./utils/placesApi";
-import styles from "./App/styles";
+import createStyles from "./App/styles";
 
 function AppContent() {
+  const styles = useThemedStyles(createStyles);
+  const {isDark} = useTheme();
   const placesContext = usePlaces();
   const itinerariesContext = useItineraries();
   useTypes();
 
   const allPlaces = placesContext?.places || [];
-  const migratePlacesToItinerary = placesContext?.migratePlacesToItinerary;
   const currentItineraryId = itinerariesContext?.currentItineraryId;
-  const itineraries = itinerariesContext?.itineraries || [];
   const currentItinerary = itinerariesContext?.currentItinerary;
   const places = React.useMemo(() => {
     if (!Array.isArray(allPlaces)) return [];
+    if (currentItinerary?.isAll) {
+      return allPlaces.filter((place) => place);
+    }
     if (currentItinerary?.isFavorites) {
       return allPlaces.filter((place) => place && place.favorite);
     }
@@ -40,28 +53,6 @@ function AppContent() {
       (place) => place && place.itineraryId === currentItineraryId
     );
   }, [allPlaces, currentItineraryId, currentItinerary]);
-
-  const migrationDoneRef = React.useRef(false);
-
-  React.useEffect(() => {
-    if (
-      !migrationDoneRef.current &&
-      Array.isArray(itineraries) &&
-      itineraries.length > 0 &&
-      Array.isArray(allPlaces) &&
-      allPlaces.length > 0
-    ) {
-      const hasUnassignedPlaces = allPlaces.some(
-        (place) => place && !place.itineraryId
-      );
-      // Migrate legacy places into the first regular itinerary, never Favorites
-      const migrationTarget = itineraries.find((it) => it && !it.isFavorites);
-      if (hasUnassignedPlaces && migratePlacesToItinerary && migrationTarget) {
-        migratePlacesToItinerary(migrationTarget.id);
-        migrationDoneRef.current = true;
-      }
-    }
-  }, [itineraries, allPlaces, migratePlacesToItinerary]);
 
   const [selectedPlace, setSelectedPlace] = useState(null);
   const [mapRegion, setMapRegion] = useState(null);
@@ -218,7 +209,7 @@ function AppContent() {
   if (isLoading) {
     return (
       <View style={styles.loadingContainer}>
-        <StatusBar barStyle="light-content" />
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
         <Text style={styles.loadingText}>Loading Mapinery...</Text>
       </View>
     );
@@ -226,7 +217,7 @@ function AppContent() {
 
   return (
     <>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
       <View style={styles.mapContainer}>
         <MapViewComponent
           onMarkerPress={handleMarkerPress}
@@ -242,6 +233,8 @@ function AppContent() {
           mapRegion={mapRegion}
         />
         <LocationButton onPress={handleGoToMyLocation} />
+        <SettingsButton />
+        <InviteNotifications />
         <VisitedFilterBar />
 
         <ItineraryButton
@@ -282,6 +275,45 @@ function AppContent() {
   );
 }
 
+// Gate the whole app behind auth: the data providers only mount once a user
+// is signed in, and are keyed by uid so switching accounts remounts them
+// with fresh subscriptions.
+function AuthGate() {
+  const {user, isLoading} = useAuth();
+  const styles = useThemedStyles(createStyles);
+  const {isDark} = useTheme();
+
+  if (isLoading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
+        <Text style={styles.loadingText}>Loading Mapinery...</Text>
+      </View>
+    );
+  }
+
+  if (!user) {
+    return (
+      <>
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
+        <LoginScreen />
+      </>
+    );
+  }
+
+  return (
+    <ItineraryProvider key={user.uid}>
+      <TypeProvider>
+        <FilterProvider>
+          <PlaceProvider>
+            <AppContent />
+          </PlaceProvider>
+        </FilterProvider>
+      </TypeProvider>
+    </ItineraryProvider>
+  );
+}
+
 export default function App() {
   React.useEffect(() => {
     if (typeof ErrorUtils !== "undefined") {
@@ -307,19 +339,25 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <GestureHandlerRootView style={styles.container}>
-        <SafeAreaProvider>
-          <ItineraryProvider>
-            <TypeProvider>
-              <FilterProvider>
-                <PlaceProvider>
-                  <AppContent />
-                </PlaceProvider>
-              </FilterProvider>
-            </TypeProvider>
-          </ItineraryProvider>
-        </SafeAreaProvider>
-      </GestureHandlerRootView>
+      <ThemeProvider>
+        <AppRoot />
+      </ThemeProvider>
     </ErrorBoundary>
+  );
+}
+
+// Below ThemeProvider so the root container background can follow the theme
+function AppRoot() {
+  const styles = useThemedStyles(createStyles);
+
+  return (
+    <GestureHandlerRootView style={styles.container}>
+      <SafeAreaProvider>
+        <AuthProvider>
+          <AuthGate />
+        </AuthProvider>
+        <AppDialog />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

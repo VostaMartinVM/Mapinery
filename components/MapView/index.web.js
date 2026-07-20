@@ -9,7 +9,7 @@ import {useTypes} from "../TypeContext";
 import {useFilter} from "../FilterContext";
 import Constants from "expo-constants";
 import {NIGHT_MAP_STYLE} from "../../constants/mapStyle";
-import {COLORS} from "../../constants/theme";
+import {useTheme} from "../ThemeContext";
 
 const GOOGLE_MAPS_API_KEY =
   typeof window !== "undefined" && window.EXPO_PUBLIC_FIREBASE_API_KEY
@@ -36,13 +36,16 @@ export default function MapViewWeb({
   onPoiClick,
   mapRegion,
 }) {
+  const {colors, isDark} = useTheme();
   const {places: allPlaces, selectedPlace} = usePlaces();
   const {currentItineraryId, currentItinerary} = useItineraries();
   const {getAllTypes} = useTypes();
   const {selectedFilter, visitedFilter} = useFilter();
   const allTypes = getAllTypes();
 
-  let places = currentItinerary?.isFavorites
+  let places = currentItinerary?.isAll
+    ? allPlaces
+    : currentItinerary?.isFavorites
     ? allPlaces.filter((place) => !!place.favorite)
     : currentItineraryId
     ? allPlaces.filter((place) => place.itineraryId === currentItineraryId)
@@ -228,8 +231,8 @@ export default function MapViewWeb({
   // Helper function to create a circular marker icon as SVG data URL,
   // matching the native markers and the cluster badges.
   const createMarkerIcon = useCallback((color, icon, isSelected = false, isVisited = false) => {
-    const fillColor = isVisited ? COLORS.visitedFill : color;
-    const ringColor = isSelected ? COLORS.gold : isVisited ? COLORS.visitedBorder : "#FFFFFF";
+    const fillColor = isVisited ? colors.visitedFill : color;
+    const ringColor = isSelected ? colors.gold : isVisited ? colors.visitedBorder : "#FFFFFF";
     const borderWidth = isSelected ? 2.5 : 1.5;
     const size = 30;
 
@@ -267,14 +270,14 @@ export default function MapViewWeb({
 
     // Fallback - should not happen since we check isLoaded before rendering
     return iconUrl;
-  }, []);
+  }, [colors]);
 
   // Helper function to create cluster icon (matching native version)
   const createClusterIcon = useCallback((count) => {
     const displayCount = count > 99 ? "99+" : count.toString();
     const size = 30;
     const borderWidth = 1.5;
-    const backgroundColor = COLORS.accent;
+    const backgroundColor = colors.accent;
     const borderColor = "#FFFFFF";
     const textColor = "#FFFFFF";
 
@@ -323,7 +326,7 @@ export default function MapViewWeb({
     }
 
     return iconUrl;
-  }, []);
+  }, [colors]);
 
   // Setup clustering - matching native version
   useEffect(() => {
@@ -430,11 +433,11 @@ export default function MapViewWeb({
           {
             justifyContent: "center",
             alignItems: "center",
-            backgroundColor: "#151824",
+            backgroundColor: colors.bg,
           },
         ]}
       >
-        <Text style={{color: "#fff", textAlign: "center", padding: 20}}>
+        <Text style={{color: colors.text, textAlign: "center", padding: 20}}>
           Error loading Google Maps: {loadError.message || "Unknown error"}
         </Text>
       </View>
@@ -449,11 +452,11 @@ export default function MapViewWeb({
           {
             justifyContent: "center",
             alignItems: "center",
-            backgroundColor: "#151824",
+            backgroundColor: colors.bg,
           },
         ]}
       >
-        <Text style={{color: "#fff"}}>
+        <Text style={{color: colors.text}}>
           {!GOOGLE_MAPS_API_KEY
             ? "Google Maps API key not configured"
             : "Loading map..."}
@@ -472,7 +475,7 @@ export default function MapViewWeb({
         onUnmount={onUnmount}
         onIdle={handleIdle}
         options={{
-          styles: NIGHT_MAP_STYLE,
+          styles: isDark ? NIGHT_MAP_STYLE : [],
           disableDefaultUI: true,
           zoomControl: false,
           mapTypeControl: false,

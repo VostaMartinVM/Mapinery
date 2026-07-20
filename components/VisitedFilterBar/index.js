@@ -1,7 +1,8 @@
 import React from "react";
 import {View, Text, TouchableOpacity, StyleSheet} from "react-native";
 import {useFilter} from "../FilterContext";
-import {COLORS, BLUR_BACKDROP} from "../../constants/theme";
+import {useThemedStyles} from "../ThemeContext";
+import {BLUR_BACKDROP} from "../../constants/theme";
 
 const OPTIONS = [
   {key: "all", label: "All"},
@@ -13,6 +14,7 @@ const OPTIONS = [
 // visited places. Shares FilterContext with the itinerary menu, so both stay in sync.
 export default function VisitedFilterBar() {
   const {visitedFilter, setVisitedFilter} = useFilter();
+  const styles = useThemedStyles(createStyles);
 
   return (
     <View style={styles.wrapper} pointerEvents="box-none">
@@ -36,7 +38,7 @@ export default function VisitedFilterBar() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c) => StyleSheet.create({
   wrapper: {
     position: "absolute",
     bottom: 25,
@@ -47,11 +49,11 @@ const styles = StyleSheet.create({
   },
   bar: {
     flexDirection: "row",
-    backgroundColor: "rgba(23, 26, 39, 0.92)",
+    backgroundColor: c.panelBg,
     ...BLUR_BACKDROP,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: "rgba(93, 118, 203, 0.3)",
+    borderColor: c.panelBorder,
     padding: 3,
     shadowColor: "#000",
     shadowOffset: {width: 0, height: 2},
@@ -67,14 +69,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   segmentActive: {
-    backgroundColor: COLORS.accent,
+    backgroundColor: c.accent,
   },
   segmentText: {
     fontSize: 12,
     fontWeight: "600",
-    color: COLORS.textSecondary,
+    color: c.textSecondary,
   },
   segmentTextActive: {
-    color: "#FFF",
+    color: c.textOnAccent,
   },
 });

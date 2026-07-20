@@ -1,6 +1,6 @@
 import React from "react";
 import {Text, Linking} from "react-native";
-import {COLORS} from "../../constants/theme";
+import {useTheme} from "../ThemeContext";
 
 // Split on URLs with a capturing group: odd indices are the matched links
 const URL_REGEX = /((?:https?:\/\/|www\.)[^\s]+)/gi;
@@ -12,6 +12,7 @@ const openLink = (url) => {
 
 // Text that renders any URLs inside it as tappable links.
 export default function LinkedText({children, style, numberOfLines}) {
+  const {colors} = useTheme();
   const text = typeof children === "string" ? children : String(children ?? "");
   const parts = text.split(URL_REGEX);
 
@@ -21,7 +22,7 @@ export default function LinkedText({children, style, numberOfLines}) {
         index % 2 === 1 ? (
           <Text
             key={index}
-            style={{color: COLORS.accent, textDecorationLine: "underline"}}
+            style={{color: colors.accent, textDecorationLine: "underline"}}
             onPress={() => openLink(part)}
           >
             {part}

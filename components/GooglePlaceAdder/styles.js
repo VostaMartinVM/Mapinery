@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
-import { COLORS, EMOJI_FONT } from '../../constants/theme';
+import { EMOJI_FONT } from '../../constants/theme';
 
-export default StyleSheet.create({
+export default (c) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: 'transparent',
@@ -13,7 +13,7 @@ export default StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: c.border,
   },
   headerContent: {
     flex: 1,
@@ -23,26 +23,22 @@ export default StyleSheet.create({
   title: {
     fontSize: 19,
     fontWeight: '700',
-    color: COLORS.text,
+    color: c.text,
     flexShrink: 1,
   },
   subtitle: {
     fontSize: 13,
-    color: COLORS.textSecondary,
+    color: c.textSecondary,
     marginTop: 3,
   },
   closeButton: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: COLORS.surface,
+    backgroundColor: c.surface,
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 12,
-  },
-  closeButtonText: {
-    fontSize: 15,
-    color: COLORS.textSecondary,
   },
   contentWrapper: {
     flex: 1,
@@ -60,47 +56,36 @@ export default StyleSheet.create({
   sectionTitle: {
     fontSize: 15,
     fontWeight: '600',
-    color: COLORS.text,
+    color: c.text,
     marginBottom: 8,
   },
   infoText: {
     fontSize: 14,
-    color: '#C9D0E3',
+    color: c.textSecondary,
     marginBottom: 8,
     lineHeight: 20,
   },
   infoLink: {
-    color: COLORS.accent,
+    color: c.accent,
     textDecorationLine: 'underline',
   },
-  photoStrip: {
-    flexDirection: 'row',
-    marginBottom: 16,
-  },
-  photo: {
-    width: 170,
-    height: 115,
-    borderRadius: 12,
-    marginRight: 10,
-    backgroundColor: COLORS.surface,
-  },
   openText: {
-    color: COLORS.success,
+    color: c.success,
     fontWeight: '600',
   },
   closedText: {
-    color: COLORS.danger,
+    color: c.danger,
     fontWeight: '600',
   },
   closedWarning: {
     fontSize: 14,
-    color: COLORS.danger,
+    color: c.danger,
     fontWeight: '600',
     marginBottom: 8,
   },
   hoursText: {
     fontSize: 13,
-    color: '#AEB6CC',
+    color: c.textSecondary,
     marginBottom: 4,
   },
   typeContainer: {
@@ -111,12 +96,12 @@ export default StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: COLORS.surface,
+    backgroundColor: c.surface,
     marginRight: 8,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: c.border,
   },
   typeOptionIcon: {
     ...EMOJI_FONT,
@@ -125,24 +110,24 @@ export default StyleSheet.create({
   },
   typeOptionText: {
     fontSize: 14,
-    color: COLORS.text,
+    color: c.text,
   },
   itineraryChipSelected: {
-    backgroundColor: COLORS.accent,
-    borderColor: COLORS.accent,
+    backgroundColor: c.accent,
+    borderColor: c.accent,
   },
   priorityType: {
     borderWidth: 2,
-    borderColor: COLORS.gold,
+    borderColor: c.gold,
   },
   priorityBadge: {
     fontSize: 12,
-    color: COLORS.gold,
+    color: c.gold,
     marginLeft: 4,
   },
   priorityHint: {
     fontSize: 12,
-    color: COLORS.textSecondary,
+    color: c.textSecondary,
     marginTop: 4,
     fontStyle: 'italic',
   },
@@ -150,26 +135,26 @@ export default StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: COLORS.accent,
+    backgroundColor: c.accent,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: COLORS.accent,
+    borderColor: c.accent,
     marginLeft: 8,
   },
   addTypeButtonText: {
-    color: '#FFF',
+    color: c.textOnAccent,
     fontSize: 14,
     fontWeight: '600',
   },
   input: {
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: c.border,
     borderRadius: 10,
     padding: 12,
     fontSize: 16,
-    backgroundColor: COLORS.surface,
-    color: COLORS.text,
+    backgroundColor: c.surface,
+    color: c.text,
   },
   textArea: {
     minHeight: 120,
@@ -208,9 +193,9 @@ export default StyleSheet.create({
   },
   // Solid, pre-blended with the sheet background so content can't show through
   tonalAccent: {
-    backgroundColor: '#1F2C4A',
+    backgroundColor: c.tonalAccentBg,
   },
   tonalAccentText: {
-    color: COLORS.accent,
+    color: c.accent,
   },
 });

@@ -1,14 +1,18 @@
 import React, {useState} from "react";
 import {View, Text, FlatList, TouchableOpacity, Dimensions} from "react-native";
 import {PanGestureHandler, State} from 'react-native-gesture-handler';
+import {Feather, MaterialCommunityIcons} from '@expo/vector-icons';
 import {usePlaces} from "../PlaceContext";
 import {useItineraries} from "../ItineraryContext";
 import {useTypes} from "../TypeContext";
 import {useFilter} from "../FilterContext";
 import DraggableScrollView from "../DraggableScrollView";
 import ItineraryEditModal from "../ItineraryEditModal";
+import TypeCreateModal from "../TypeCreateModal";
+import ItineraryListModal from "../ItineraryListModal";
 import {hexToRgba} from "../../constants/theme";
-import styles from "./styles";
+import {useTheme, useThemedStyles} from "../ThemeContext";
+import createStyles from "./styles";
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 
@@ -22,20 +26,32 @@ const FALLBACK_TYPE = {color: '#95A5A6', icon: '📍', label: 'Other'};
 
 export default function ItineraryMenu({onPlaceSelect, onClose}) {
   const {places: allPlaces, updatePlace, deletePlace} = usePlaces();
-  const {itineraries, currentItineraryId, setCurrentItinerary} = useItineraries();
+  const {itineraries, currentItinerary, currentItineraryId, setCurrentItinerary, getRole} = useItineraries();
   const {getAllTypes, toggleTypePinned} = useTypes();
   const {selectedFilter, setSelectedFilter, visitedFilter, setVisitedFilter} = useFilter();
   const allTypes = getAllTypes();
+  const {colors} = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showListModal, setShowListModal] = useState(false);
+  const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
 
-  const currentItinerary = itineraries.find(it => it.id === currentItineraryId);
   const currentIndex = itineraries.findIndex(it => it.id === currentItineraryId);
+  // Role on the current list: guests can only toggle visited state
+  const role = getRole(currentItinerary);
+  const isGuest = role === 'guest';
+  const isShared = !!role && role !== 'owner';
 
-  // The Favorites list is virtual: it shows every starred place across all
-  // itineraries; regular lists show their own places.
+  // Favorites and "All" are virtual lists: Favorites shows every starred
+  // place, All shows everything; regular lists show their own places.
   const isFavoritesList = !!currentItinerary?.isFavorites;
+  const isAllList = !!currentItinerary?.isAll;
   const places = allPlaces.filter(place =>
-    isFavoritesList ? !!place.favorite : place.itineraryId === currentItineraryId
+    isFavoritesList
+      ? !!place.favorite
+      : isAllList
+      ? true
+      : place.itineraryId === currentItineraryId
   );
 
   const typeFilteredPlaces =
@@ -120,9 +136,9 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
     const placeType = (mainType && allTypes[mainType]) || allTypes.other || FALLBACK_TYPE;
     const safePlaceType = placeType?.icon ? placeType : FALLBACK_TYPE;
     const isVisited = !!item.visited;
-    // In Favorites, show which itinerary a starred place actually belongs to
+    // In the virtual lists, show which itinerary a place actually belongs to
     const sourceItinerary =
-      isFavoritesList && item.itineraryId !== currentItineraryId
+      (isFavoritesList || isAllList) && item.itineraryId !== currentItineraryId
         ? itineraries.find((it) => it.id === item.itineraryId)
         : null;
 
@@ -137,8 +153,8 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
             styles.placeTypeIndicator,
             isVisited
               ? {
-                  backgroundColor: 'rgba(139, 147, 168, 0.12)',
-                  borderColor: 'rgba(139, 147, 168, 0.35)',
+                  backgroundColor: colors.visitedSoftBg,
+                  borderColor: colors.visitedSoftBorder,
                 }
               : {
                   backgroundColor: hexToRgba(safePlaceType.color, 0.16),
@@ -151,7 +167,11 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
           </Text>
         </View>
         <View style={styles.placeContent}>
-          <Text style={[styles.placeName, isVisited && styles.placeNameVisited]}>
+          <Text
+            style={[styles.placeName, isVisited && styles.placeNameVisited]}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
             {item.name || "Unnamed Place"}
           </Text>
           <Text style={styles.placeTypeLabel} numberOfLines={1}>
@@ -165,32 +185,41 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
             </Text>
           ) : null}
         </View>
-        <TouchableOpacity
-          style={styles.rowToggle}
-          onPress={() => handleToggleFavorite(item)}
-          hitSlop={{top: 6, bottom: 6, left: 4, right: 4}}
-        >
-          <Text style={[styles.starIcon, item.favorite && styles.starIconActive]}>
-            {item.favorite ? '★' : '☆'}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.rowToggle}
-          onPress={() => updatePlace(item.id, {[pinField]: !item[pinField]})}
-          hitSlop={{top: 6, bottom: 6, left: 4, right: 4}}
-        >
-          <Text style={[styles.pinIcon, !item[pinField] && styles.pinIconInactive]}>
-            📌
-          </Text>
-        </TouchableOpacity>
+        {!isGuest && (
+          <View style={styles.actionColumn}>
+            <TouchableOpacity
+              style={styles.rowToggle}
+              onPress={() => handleToggleFavorite(item)}
+              hitSlop={{top: 4, bottom: 2, left: 6, right: 6}}
+            >
+              <Text style={[styles.starIcon, item.favorite && styles.starIconActive]}>
+                {item.favorite ? '★' : '☆'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.rowToggle}
+              onPress={() => updatePlace(item.id, {[pinField]: !item[pinField]})}
+              hitSlop={{top: 2, bottom: 4, left: 6, right: 6}}
+            >
+              <MaterialCommunityIcons
+                name="pin"
+                size={20}
+                color={colors.textSecondary}
+                style={!item[pinField] && styles.pinIconInactive}
+              />
+            </TouchableOpacity>
+          </View>
+        )}
         <TouchableOpacity
           style={[styles.visitedToggle, isVisited && styles.visitedToggleActive]}
           onPress={() => handleToggleVisited(item)}
           hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
         >
-          <Text style={[styles.visitedToggleCheck, isVisited && styles.visitedToggleCheckActive]}>
-            ✓
-          </Text>
+          <Feather
+            name="check"
+            size={15}
+            color={isVisited ? colors.textOnAccent : colors.textMuted}
+          />
         </TouchableOpacity>
       </TouchableOpacity>
     );
@@ -204,8 +233,14 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
       >
         <View style={styles.header}>
           <TouchableOpacity
-            style={styles.itineraryBadge}
-            onPress={() => setShowEditModal(true)}
+            style={[
+              styles.itineraryBadge,
+              currentItinerary?.color && {
+                backgroundColor: hexToRgba(currentItinerary.color, 0.16),
+                borderColor: hexToRgba(currentItinerary.color, 0.55),
+              },
+            ]}
+            onPress={() => setShowListModal(true)}
             activeOpacity={0.7}
           >
             <Text style={styles.itineraryIcon}>{currentItinerary?.icon || '📋'}</Text>
@@ -215,19 +250,22 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
               <Text style={styles.headerTitle} numberOfLines={1}>
                 {currentItinerary?.name || 'Places to visit'}
               </Text>
-              <TouchableOpacity
-                onPress={() => setShowEditModal(true)}
-                hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
-              >
-                <Text style={styles.headerEditIcon}>✎</Text>
-              </TouchableOpacity>
+              {!isGuest && !isAllList && (
+                <TouchableOpacity
+                  onPress={() => setShowEditModal(true)}
+                  hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+                >
+                  <Feather name="edit-2" size={14} color={colors.textSecondary} style={styles.headerEditIcon} />
+                </TouchableOpacity>
+              )}
             </View>
             <Text style={styles.headerSubtitle}>
               {unvisitedCount} planned{visitedCount > 0 ? ` · ${visitedCount} visited` : ''}
+              {isShared ? `  ·  Shared (${isGuest ? 'guest' : 'editor'})` : ''}
             </Text>
           </View>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-            <Text style={styles.closeButtonText}>✕</Text>
+            <Feather name="x" size={16} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
       </PanGestureHandler>
@@ -258,6 +296,7 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
               key={type}
               style={[
                 styles.filterChip,
+                typeInfo.color && {borderColor: typeInfo.color},
                 selectedFilter === type && styles.filterChipActive,
                 selectedFilter === type && typeInfo.color && {backgroundColor: typeInfo.color, borderColor: typeInfo.color},
               ]}
@@ -265,7 +304,14 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
               onLongPress={() => toggleTypePinned(type)}
               delayLongPress={350}
             >
-              {typeInfo.pinned && <Text style={styles.filterChipPin}>📌</Text>}
+              {typeInfo.pinned && (
+                <MaterialCommunityIcons
+                  name="pin"
+                  size={11}
+                  color={selectedFilter === type ? colors.textOnAccent : colors.textSecondary}
+                  style={styles.filterChipPin}
+                />
+              )}
               <Text style={styles.filterChipIcon}>{typeInfo.icon || '📍'}</Text>
               <Text
                 style={[
@@ -277,6 +323,18 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
               </Text>
             </TouchableOpacity>
           ))}
+          <TouchableOpacity
+            style={styles.filterChip}
+            onPress={() => setShowTypeCreateModal(true)}
+          >
+            <Feather
+              name="plus"
+              size={13}
+              color={colors.textSecondary}
+              style={styles.filterChipAddIcon}
+            />
+            <Text style={styles.filterChipText}>New Type</Text>
+          </TouchableOpacity>
         </DraggableScrollView>
       </View>
 
@@ -330,6 +388,17 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
         visible={showEditModal}
         onClose={() => setShowEditModal(false)}
         itinerary={currentItinerary}
+      />
+
+      <ItineraryListModal
+        visible={showListModal}
+        onClose={() => setShowListModal(false)}
+      />
+
+      <TypeCreateModal
+        visible={showTypeCreateModal}
+        onClose={() => setShowTypeCreateModal(false)}
+        onTypeCreated={(typeKey) => setSelectedFilter(typeKey)}
       />
     </View>
   );

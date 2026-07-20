@@ -5,19 +5,24 @@ import {
   Modal,
   TouchableOpacity,
   FlatList,
+  ScrollView,
   StyleSheet,
-  Alert,
   TextInput,
-  Dimensions,
   Animated,
 } from "react-native";
+import {Feather, MaterialCommunityIcons} from "@expo/vector-icons";
 import {useItineraries} from "../ItineraryContext";
+import {usePlaces} from "../PlaceContext";
 import Button from "../Button";
-import DraggableScrollView from "../DraggableScrollView";
-import {ITINERARY_ICONS} from "../../constants/itineraryIcons";
-import {COLORS, BLUR_BACKDROP} from "../../constants/theme";
+import RgbColorPicker, {toHex} from "../RgbColorPicker";
+import ShareModal from "../ShareModal";
+import ItineraryEditModal from "../ItineraryEditModal";
+import {showAlert, showConfirm} from "../../utils/dialog";
+import {ALL_ITINERARY} from "../ItineraryContext";
+import {useTheme, useThemedStyles} from "../ThemeContext";
+import {BLUR_BACKDROP, EMOJI_FONT, hexToRgba} from "../../constants/theme";
 
-const {width: SCREEN_WIDTH, height: SCREEN_HEIGHT} = Dimensions.get("window");
+const DEFAULT_COLOR_RGB = {r: 76, g: 141, b: 255}; // app accent
 
 export default function ItineraryListModal({visible, onClose}) {
   const {
@@ -26,13 +31,22 @@ export default function ItineraryListModal({visible, onClose}) {
     setCurrentItinerary,
     deleteItinerary,
     addItinerary,
+    getRole,
+    isItineraryPinned,
+    toggleItineraryPinned,
   } = useItineraries();
+  const {places} = usePlaces();
+  const {colors} = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [isEditMode, setIsEditMode] = useState(false);
   const [selectedItineraries, setSelectedItineraries] = useState(new Set());
+  const [shareItineraryId, setShareItineraryId] = useState(null);
+  const [editItineraryId, setEditItineraryId] = useState(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [createFormData, setCreateFormData] = useState({
     name: "",
-    icon: ITINERARY_ICONS[0],
+    icon: "📋",
+    color: DEFAULT_COLOR_RGB,
   });
   
   // Animation for modal content (overlay appears instantly, modal slides up)
@@ -104,7 +118,7 @@ export default function ItineraryListModal({visible, onClose}) {
 
   const handleDeleteSelected = () => {
     if (selectedItineraries.size === 0) {
-      Alert.alert("No Selection", "Please select itineraries to delete");
+      showAlert("No Selection", "Please select itineraries to delete");
       return;
     }
 
@@ -112,33 +126,38 @@ export default function ItineraryListModal({visible, onClose}) {
       (it) => it.isFavorites && selectedItineraries.has(it.id)
     );
     if (favoritesSelected) {
-      Alert.alert("Error", "The Favorites list cannot be deleted");
+      showAlert("Error", "The Favorites list cannot be deleted");
+      return;
+    }
+
+    const sharedSelected = itineraries.some(
+      (it) => selectedItineraries.has(it.id) && getRole(it) !== "owner"
+    );
+    if (sharedSelected) {
+      showAlert(
+        "Error",
+        "Shared itineraries can't be deleted — open the itinerary's share settings to leave them instead."
+      );
       return;
     }
 
     if (itineraries.length - selectedItineraries.size < 1) {
-      Alert.alert(
+      showAlert(
         "Error",
         "Cannot delete all itineraries. At least one itinerary must remain."
       );
       return;
     }
 
-    Alert.alert(
+    showConfirm(
       "Delete Itineraries",
       `Are you sure you want to delete ${selectedItineraries.size} itinerary(ies)?`,
-      [
-        {text: "Cancel", style: "cancel"},
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            selectedItineraries.forEach((id) => deleteItinerary(id));
-            setIsEditMode(false);
-            setSelectedItineraries(new Set());
-          },
-        },
-      ]
+      () => {
+        selectedItineraries.forEach((id) => deleteItinerary(id));
+        setIsEditMode(false);
+        setSelectedItineraries(new Set());
+      },
+      {confirmText: "Delete", destructive: true}
     );
   };
 
@@ -148,52 +167,145 @@ export default function ItineraryListModal({visible, onClose}) {
 
   const handleCreate = () => {
     if (!createFormData.name.trim()) {
-      Alert.alert("Error", "Please enter an itinerary name");
+      showAlert("Error", "Please enter an itinerary name");
       return;
     }
     addItinerary({
       name: createFormData.name.trim(),
-      icon: createFormData.icon,
+      icon: createFormData.icon.trim() || "📋",
+      color: toHex(createFormData.color),
     });
-    setCreateFormData({name: "", icon: ITINERARY_ICONS[0]});
+    setCreateFormData({name: "", icon: "📋", color: DEFAULT_COLOR_RGB});
     setShowCreateForm(false);
   };
 
   const handleCancelCreate = () => {
-    setCreateFormData({name: "", icon: ITINERARY_ICONS[0]});
+    setCreateFormData({name: "", icon: "📋", color: DEFAULT_COLOR_RGB});
     setShowCreateForm(false);
   };
+
+  // Favorites and All are virtual lists; regular itineraries own the
+  // places whose itineraryId matches theirs.
+  const placeCount = (itinerary) =>
+    itinerary.isAll
+      ? places.length
+      : itinerary.isFavorites
+      ? places.filter((p) => p.favorite).length
+      : places.filter((p) => p.itineraryId === itinerary.id).length;
+
+  // The virtual All row leads the picker; it is not editable or deletable
+  const listData = isEditMode ? itineraries : [ALL_ITINERARY, ...itineraries];
 
   const renderItem = ({item}) => {
     const isCurrent = item.id === currentItineraryId;
     const isSelected = selectedItineraries.has(item.id);
+    const count = placeCount(item);
+    const isSharedWithMe = !item.isAll && getRole(item) !== "owner";
+    // Favorites is personal and the All view is virtual — neither is shareable
+    const canShare = !item.isFavorites && !item.isAll && !isEditMode;
+    // Favorites always sorts first and All is virtual, so neither is pinnable
+    const canPin = canShare;
+    // Guests can't rename/re-color a shared list; the All view is virtual
+    const canEdit = !item.isAll && !isEditMode && getRole(item) !== "guest";
     return (
       <TouchableOpacity
         style={[
           styles.item,
+          item.color && {
+            backgroundColor: hexToRgba(item.color, 0.1),
+            borderColor: hexToRgba(item.color, 0.45),
+          },
           isCurrent && !isEditMode && styles.itemActive,
+          isCurrent && !isEditMode && item.color && {
+            backgroundColor: hexToRgba(item.color, 0.22),
+            borderColor: item.color,
+          },
           isEditMode && isSelected && styles.itemSelected,
         ]}
         onPress={() => handleSelect(item)}
       >
         {isEditMode && (
-          <View style={styles.selectionIndicator}>
-            <Text style={styles.selectionCheckmark}>
-              {isSelected ? "✓" : ""}
-            </Text>
+          <View
+            style={[
+              styles.selectionIndicator,
+              isSelected && styles.selectionIndicatorActive,
+            ]}
+          >
+            {isSelected ? (
+              <Feather name="check" size={15} color={colors.textOnAccent} />
+            ) : null}
           </View>
         )}
-        <Text style={styles.icon}>{item.icon}</Text>
-        <View style={styles.itemContent}>
-          <Text
-            style={[styles.name, isCurrent && !isEditMode && styles.nameActive]}
-          >
-            {item.name}
-          </Text>
-          {isCurrent && !isEditMode && (
-            <Text style={styles.currentLabel}>Current</Text>
-          )}
+        <View
+          style={[
+            styles.iconBadge,
+            item.color && {
+              backgroundColor: hexToRgba(item.color, 0.16),
+              borderColor: hexToRgba(item.color, 0.55),
+            },
+          ]}
+        >
+          <Text style={styles.icon}>{item.icon}</Text>
         </View>
+        <View style={styles.itemContent}>
+          <View style={styles.nameRow}>
+            <Text
+              style={[
+                styles.name,
+                isCurrent && !isEditMode && styles.nameActive,
+                isCurrent && !isEditMode && item.color && {color: item.color},
+              ]}
+              numberOfLines={1}
+            >
+              {item.name}
+            </Text>
+            {canEdit && (
+              <TouchableOpacity
+                onPress={() => setEditItineraryId(item.id)}
+                hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+              >
+                <Feather
+                  name="edit-2"
+                  size={13}
+                  color={colors.textSecondary}
+                  style={styles.nameEditIcon}
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+          <Text style={styles.countLabel}>
+            {count} {count === 1 ? "place" : "places"}
+            {isSharedWithMe ? "  ·  Shared" : ""}
+            {isCurrent && !isEditMode ? "  ·  Current" : ""}
+          </Text>
+        </View>
+        {canShare && (
+          <View style={styles.actionColumn}>
+            <TouchableOpacity
+              style={styles.pinButton}
+              onPress={() => toggleItineraryPinned(item.id)}
+              hitSlop={{top: 4, bottom: 2, left: 8, right: 8}}
+            >
+              <MaterialCommunityIcons
+                name="pin"
+                size={16}
+                color={colors.textSecondary}
+                style={!isItineraryPinned(item.id) && styles.pinButtonInactive}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.shareButton}
+              onPress={() => setShareItineraryId(item.id)}
+              hitSlop={{top: 2, bottom: 4, left: 8, right: 8}}
+            >
+              <Feather
+                name={isSharedWithMe ? "users" : "share-2"}
+                size={14}
+                color={colors.textSecondary}
+              />
+            </TouchableOpacity>
+          </View>
+        )}
       </TouchableOpacity>
     );
   };
@@ -240,13 +352,17 @@ export default function ItineraryListModal({visible, onClose}) {
                 onPress={showCreateForm ? handleCancelCreate : onClose}
                 style={styles.closeButton}
               >
-                <Text style={styles.closeButtonText}>✕</Text>
+                <Feather name="x" size={22} color={colors.text} />
               </TouchableOpacity>
             </View>
 
             {showCreateForm ? (
               <View style={styles.createContentWrapper}>
-                <View style={styles.createContent}>
+                <ScrollView
+                  style={styles.createScroll}
+                  contentContainerStyle={styles.createContent}
+                  showsVerticalScrollIndicator={false}
+                >
                   <View>
                     <Text style={styles.label}>Name</Text>
                     <TextInput
@@ -256,33 +372,33 @@ export default function ItineraryListModal({visible, onClose}) {
                         setCreateFormData({...createFormData, name: text})
                       }
                       placeholder="Enter itinerary name"
-                      placeholderTextColor="#6E7791"
+                      placeholderTextColor={colors.textMuted}
                       autoFocus
                     />
                   </View>
 
                   <View>
-                    <Text style={styles.label}>Icon</Text>
-                    <DraggableScrollView contentContainerStyle={styles.iconContainer}>
-                      {ITINERARY_ICONS.map((icon, index) => (
-                        <TouchableOpacity
-                          key={index}
-                          style={[
-                            styles.iconOption,
-                            createFormData.icon === icon &&
-                              styles.iconOptionSelected,
-                          ]}
-                          onPress={() =>
-                            setCreateFormData({...createFormData, icon})
-                          }
-                        >
-                          <Text style={styles.iconText}>{icon}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </DraggableScrollView>
+                    <Text style={styles.label}>Icon (Emoji)</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={createFormData.icon}
+                      onChangeText={(text) =>
+                        setCreateFormData({...createFormData, icon: text})
+                      }
+                      placeholder="📋"
+                      placeholderTextColor={colors.textMuted}
+                      maxLength={2}
+                    />
+                    <Text style={styles.label}>Color</Text>
+                    <RgbColorPicker
+                      value={createFormData.color}
+                      onChange={(color) =>
+                        setCreateFormData({...createFormData, color})
+                      }
+                    />
                   </View>
-
-                  <View style={styles.createActions}>
+                </ScrollView>
+                <View style={styles.createActions}>
                     <Button
                       label="Cancel"
                       variant="neutral"
@@ -295,14 +411,13 @@ export default function ItineraryListModal({visible, onClose}) {
                       onPress={handleCreate}
                       style={styles.createActionButton}
                     />
-                  </View>
                 </View>
               </View>
             ) : (
               <>
                 <View style={styles.listWrapper}>
                   <FlatList
-                    data={itineraries}
+                    data={listData}
                     renderItem={renderItem}
                     keyExtractor={(item) => item.id}
                     contentContainerStyle={styles.list}
@@ -314,7 +429,7 @@ export default function ItineraryListModal({visible, onClose}) {
                   {isEditMode ? (
                     <>
                       <Button
-                        icon="🗑️"
+                        iconName="trash-2"
                         label="Delete"
                         variant="danger"
                         onPress={handleDeleteSelected}
@@ -331,14 +446,14 @@ export default function ItineraryListModal({visible, onClose}) {
                   ) : (
                     <>
                       <Button
-                        icon="➕"
+                        iconName="plus"
                         label="Add"
                         variant="primary"
                         onPress={handleAddPress}
                         style={styles.bottomActionButton}
                       />
                       <Button
-                        icon="✏️"
+                        iconName="edit-2"
                         label="Edit"
                         variant="neutral"
                         onPress={handleEditPress}
@@ -351,16 +466,26 @@ export default function ItineraryListModal({visible, onClose}) {
             )}
           </TouchableOpacity>
         </Animated.View>
+
+        <ShareModal
+          visible={!!shareItineraryId}
+          itineraryId={shareItineraryId}
+          onClose={() => setShareItineraryId(null)}
+        />
+
+        <ItineraryEditModal
+          visible={!!editItineraryId}
+          itinerary={itineraries.find((it) => it.id === editItineraryId) || null}
+          onClose={() => setEditItineraryId(null)}
+        />
       </View>
     </Modal>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c) => StyleSheet.create({
   overlayContainer: {
     flex: 1,
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT,
   },
   overlay: {
     position: "absolute",
@@ -368,7 +493,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(8, 10, 18, 0.55)",
+    backgroundColor: c.overlay,
   },
   modalWrapper: {
     flex: 1,
@@ -376,11 +501,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   modal: {
-    backgroundColor: "rgba(26, 30, 45, 0.94)",
+    backgroundColor: c.modalBg,
     ...BLUR_BACKDROP,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: "rgba(93, 118, 203, 0.22)",
+    borderColor: c.modalBorder,
     width: "85%",
     maxWidth: 400,
     height: "55%",
@@ -399,17 +524,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: "bold",
-    color: "#FFF",
+    color: c.text,
   },
   closeButton: {
     width: 32,
     height: 32,
     justifyContent: "center",
     alignItems: "center",
-  },
-  closeButtonText: {
-    fontSize: 24,
-    color: "#FFF",
   },
   listWrapper: {
     flex: 1,
@@ -424,54 +545,96 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 12,
     marginBottom: 8,
-    backgroundColor: COLORS.surface,
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: c.border,
   },
   itemActive: {
-    backgroundColor: "rgba(76, 141, 255, 0.18)",
-    borderColor: COLORS.accent,
+    backgroundColor: c.accentSoft,
+    borderColor: c.accent,
   },
   itemSelected: {
-    borderColor: COLORS.accent,
+    borderColor: c.accent,
     borderWidth: 2,
-    backgroundColor: COLORS.surfaceActive,
+    backgroundColor: c.surfaceActive,
   },
+  // Empty outline until the row is actually selected
   selectionIndicator: {
     width: 24,
     height: 24,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: COLORS.accent,
-    backgroundColor: COLORS.accent,
+    borderColor: c.borderLight,
     justifyContent: "center",
     alignItems: "center",
     marginRight: 12,
   },
-  selectionCheckmark: {
-    fontSize: 16,
-    color: "#FFF",
-    fontWeight: "bold",
+  selectionIndicatorActive: {
+    backgroundColor: c.accent,
+    borderColor: c.accent,
+  },
+  iconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 10,
+    borderWidth: 1,
+    borderColor: "transparent",
   },
   icon: {
-    fontSize: 32,
-    marginRight: 16,
+    ...EMOJI_FONT,
+    fontSize: 22,
   },
   itemContent: {
     flex: 1,
   },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
   name: {
     fontSize: 18,
     fontWeight: "600",
-    color: "#FFF",
+    color: c.text,
+    flexShrink: 1,
+  },
+  nameEditIcon: {
+    marginLeft: 8,
   },
   nameActive: {
-    color: COLORS.accent,
+    color: c.accent,
   },
-  currentLabel: {
+  countLabel: {
     fontSize: 12,
-    color: COLORS.accent,
+    color: c.textSecondary,
     marginTop: 4,
+  },
+  actionColumn: {
+    marginLeft: 6,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  pinButton: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: c.surfaceActive,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  pinButtonInactive: {
+    opacity: 0.3,
+  },
+  shareButton: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: c.surfaceActive,
+    justifyContent: "center",
+    alignItems: "center",
   },
   bottomActions: {
     flexDirection: "row",
@@ -487,55 +650,36 @@ const styles = StyleSheet.create({
   createContentWrapper: {
     flex: 1,
   },
-  createContent: {
+  createScroll: {
     flex: 1,
+  },
+  createContent: {
     padding: 24,
-    paddingBottom: 24,
-    justifyContent: "space-between",
+    paddingTop: 0,
+    paddingBottom: 8,
   },
   label: {
     fontSize: 16,
     fontWeight: "600",
     marginBottom: 8,
-    color: "#FFF",
+    color: c.text,
   },
   input: {
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: c.border,
     borderRadius: 10,
     padding: 12,
     fontSize: 16,
     marginBottom: 24,
-    backgroundColor: COLORS.surface,
-    color: "#FFF",
-  },
-  iconContainer: {
-    flexDirection: "row",
-    marginBottom: 24,
-    paddingVertical: 8,
-  },
-  iconOption: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: COLORS.surface,
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  iconOptionSelected: {
-    backgroundColor: COLORS.accent,
-    borderColor: COLORS.accent,
-  },
-  iconText: {
-    fontSize: 24,
+    backgroundColor: c.surface,
+    color: c.text,
   },
   createActions: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginTop: 16,
+    paddingHorizontal: 24,
+    paddingTop: 8,
+    paddingBottom: 24,
     gap: 12,
   },
   createActionButton: {

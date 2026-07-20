@@ -1,9 +1,9 @@
 import { StyleSheet } from 'react-native';
 
-export default StyleSheet.create({
+export default (c) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#151824',
+    backgroundColor: c.bg,
   },
   mapContainer: {
     flex: 1,
@@ -12,10 +12,10 @@ export default StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#151824',
+    backgroundColor: c.bg,
   },
   loadingText: {
-    color: '#FFF',
+    color: c.text,
     fontSize: 18,
   },
 });

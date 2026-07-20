@@ -6,20 +6,24 @@ import {
   TouchableOpacity,
   TextInput,
   StyleSheet,
-  Alert,
   Animated,
 } from 'react-native';
 import { useItineraries } from '../ItineraryContext';
 import Button from '../Button';
-import DraggableScrollView from '../DraggableScrollView';
-import { ITINERARY_ICONS } from '../../constants/itineraryIcons';
-import { COLORS, BLUR_BACKDROP, EMOJI_FONT } from '../../constants/theme';
+import RgbColorPicker, { toHex, hexToRgb } from '../RgbColorPicker';
+import { showAlert } from '../../utils/dialog';
+import { useTheme, useThemedStyles } from '../ThemeContext';
+import { BLUR_BACKDROP } from '../../constants/theme';
 
-// Edit the name and icon of an existing itinerary.
+// Edit the name and icon of an existing itinerary. (Sharing lives in
+// ShareModal, reached from the itinerary list.)
 export default function ItineraryEditModal({ visible, onClose, itinerary }) {
   const { updateItinerary } = useItineraries();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [name, setName] = useState('');
-  const [icon, setIcon] = useState(ITINERARY_ICONS[0]);
+  const [icon, setIcon] = useState('📋');
+  const [color, setColor] = useState({ r: 76, g: 141, b: 255 });
 
   // Same enter/exit animation as ItineraryListModal: overlay appears
   // instantly, content springs in (scale + fade) and fades out on close.
@@ -64,21 +68,21 @@ export default function ItineraryEditModal({ visible, onClose, itinerary }) {
   useEffect(() => {
     if (visible && itinerary) {
       setName(itinerary.name || '');
-      setIcon(itinerary.icon || ITINERARY_ICONS[0]);
+      setIcon(itinerary.icon || '📋');
+      setColor(hexToRgb(itinerary.color, { r: 76, g: 141, b: 255 }));
     }
   }, [visible, itinerary]);
 
-  // Show the itinerary's current icon even if it's not in the preset list
-  const iconOptions = ITINERARY_ICONS.includes(icon)
-    ? ITINERARY_ICONS
-    : [icon, ...ITINERARY_ICONS];
-
   const handleSave = () => {
     if (!name.trim()) {
-      Alert.alert('Error', 'Please enter an itinerary name');
+      showAlert('Error', 'Please enter an itinerary name');
       return;
     }
-    updateItinerary(itinerary.id, { name: name.trim(), icon });
+    updateItinerary(itinerary.id, {
+      name: name.trim(),
+      icon: icon.trim() || '📋',
+      color: toHex(color),
+    });
     onClose();
   };
 
@@ -120,24 +124,21 @@ export default function ItineraryEditModal({ visible, onClose, itinerary }) {
             value={name}
             onChangeText={setName}
             placeholder="Enter itinerary name"
-            placeholderTextColor="#6E7791"
+            placeholderTextColor={colors.textMuted}
           />
 
-          <Text style={styles.label}>Icon</Text>
-          <DraggableScrollView contentContainerStyle={styles.iconContainer}>
-            {iconOptions.map((option, index) => (
-              <TouchableOpacity
-                key={index}
-                style={[
-                  styles.iconOption,
-                  icon === option && styles.iconOptionSelected,
-                ]}
-                onPress={() => setIcon(option)}
-              >
-                <Text style={styles.iconText}>{option}</Text>
-              </TouchableOpacity>
-            ))}
-          </DraggableScrollView>
+          <Text style={styles.label}>Icon (Emoji)</Text>
+          <TextInput
+            style={styles.input}
+            value={icon}
+            onChangeText={setIcon}
+            placeholder="📋"
+            placeholderTextColor={colors.textMuted}
+            maxLength={2}
+          />
+
+          <Text style={styles.label}>Color</Text>
+          <RgbColorPicker value={color} onChange={setColor} />
 
             <View style={styles.actions}>
               <Button
@@ -160,7 +161,7 @@ export default function ItineraryEditModal({ visible, onClose, itinerary }) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c) => StyleSheet.create({
   overlayContainer: {
     flex: 1,
   },
@@ -170,7 +171,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(8, 10, 18, 0.55)',
+    backgroundColor: c.overlay,
   },
   modalWrapper: {
     flex: 1,
@@ -178,11 +179,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   modal: {
-    backgroundColor: 'rgba(26, 30, 45, 0.94)',
+    backgroundColor: c.modalBg,
     ...BLUR_BACKDROP,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(93, 118, 203, 0.22)',
+    borderColor: c.modalBorder,
     padding: 24,
     width: '85%',
     maxWidth: 400,
@@ -192,46 +193,23 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginBottom: 16,
     textAlign: 'center',
-    color: COLORS.text,
+    color: c.text,
   },
   label: {
     fontSize: 15,
     fontWeight: '600',
     marginBottom: 8,
     marginTop: 12,
-    color: COLORS.text,
+    color: c.text,
   },
   input: {
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: c.border,
     borderRadius: 10,
     padding: 12,
     fontSize: 16,
-    backgroundColor: COLORS.surface,
-    color: COLORS.text,
-  },
-  iconContainer: {
-    flexDirection: 'row',
-    paddingVertical: 8,
-  },
-  iconOption: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: COLORS.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  iconOptionSelected: {
-    backgroundColor: COLORS.accent,
-    borderColor: COLORS.accent,
-  },
-  iconText: {
-    ...EMOJI_FONT,
-    fontSize: 24,
+    backgroundColor: c.surface,
+    color: c.text,
   },
   actions: {
     flexDirection: 'row',

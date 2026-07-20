@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Linking, Alert, TextInput } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Linking, TextInput } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { showAlert } from '../../utils/dialog';
 import { usePlaces } from '../PlaceContext';
+import { useItineraries } from '../ItineraryContext';
 import { useTypes } from '../TypeContext';
 import { hexToRgba } from '../../constants/theme';
 import TypeCreateModal from '../TypeCreateModal';
@@ -9,10 +12,14 @@ import DraggableScrollView from '../DraggableScrollView';
 import LinkedText from '../LinkedText';
 import GooglePlaceInfo from '../GooglePlaceInfo';
 import { getPlaceDetails } from '../../utils/placesApi';
-import styles from './styles';
+import { useTheme, useThemedStyles } from '../ThemeContext';
+import createStyles from './styles';
 
 export default function PlaceDetail({ place, onClose }) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const { deletePlace, places, updatePlace } = usePlaces();
+  const { itineraries, getRole } = useItineraries();
   const { getAllTypes } = useTypes();
   const [isEditMode, setIsEditMode] = useState(false);
   const [name, setName] = useState('');
@@ -42,22 +49,25 @@ export default function PlaceDetail({ place, onClose }) {
     };
   }, [googlePlaceId]);
 
+  // Showing a different place always starts in view mode; without this,
+  // switching places mid-edit would keep the old place's form values.
+  useEffect(() => {
+    setIsEditMode(false);
+  }, [place?.id]);
+
   if (!place) return null;
 
   const currentPlace = places.find(p => p.id === place.id) || place;
 
+  // Guests on a shared itinerary may only toggle visited state
+  const placeItinerary = itineraries.find(
+    (it) => it.id === currentPlace.itineraryId
+  );
+  const isGuest = getRole(placeItinerary) === 'guest';
+
   const placeTypes = currentPlace.types || (currentPlace.type ? [currentPlace.type] : ['other']);
   const currentPriorityType = currentPlace.priorityType || currentPlace.type || placeTypes[0] || 'other';
   const placeType = (currentPriorityType && allTypes[currentPriorityType]) || allTypes.other || { color: '#95A5A6', icon: '📍', label: 'Other' };
-
-  useEffect(() => {
-    if (isEditMode) {
-      setName(currentPlace.name || '');
-      setDescription(currentPlace.description || '');
-      setSelectedTypes(currentPlace.types || (currentPlace.type ? [currentPlace.type] : ['other']));
-      setPriorityType(currentPlace.priorityType || currentPlace.type || placeTypes[0] || 'other');
-    }
-  }, [isEditMode, currentPlace]);
 
   const displayPriorityType = isEditMode ? (priorityType || selectedTypes[0] || 'other') : currentPriorityType;
   const displayTypeInfo = (displayPriorityType && allTypes[displayPriorityType]) || allTypes.other || { color: '#95A5A6', icon: '📍', label: 'Other' };
@@ -84,20 +94,22 @@ export default function PlaceDetail({ place, onClose }) {
   };
 
   const handleEdit = () => {
+    // Fill the form before flipping the mode so the edit view never
+    // renders a frame with empty/stale values.
+    setName(currentPlace.name || '');
+    setDescription(currentPlace.description || '');
+    setSelectedTypes(currentPlace.types || (currentPlace.type ? [currentPlace.type] : ['other']));
+    setPriorityType(currentPlace.priorityType || currentPlace.type || placeTypes[0] || 'other');
     setIsEditMode(true);
   };
 
   const handleCancel = () => {
     setIsEditMode(false);
-    setName(currentPlace.name || '');
-    setDescription(currentPlace.description || '');
-    setSelectedTypes(currentPlace.types || (currentPlace.type ? [currentPlace.type] : ['other']));
-    setPriorityType(currentPlace.priorityType || currentPlace.type || placeTypes[0] || 'other');
   };
 
   const handleSave = () => {
     if (!name.trim()) {
-      Alert.alert('Error', 'Please enter a place name');
+      showAlert('Error', 'Please enter a place name');
       return;
     }
     if (selectedTypes.length === 0) {
@@ -166,57 +178,46 @@ export default function PlaceDetail({ place, onClose }) {
     <>
       <View style={styles.container}>
         <View style={styles.header}>
-          <TouchableOpacity
+          <View
             style={[
               styles.typeBadge,
               currentPlace.visited
                 ? {
-                    backgroundColor: 'rgba(139, 147, 168, 0.12)',
-                    borderColor: 'rgba(139, 147, 168, 0.35)',
+                    backgroundColor: colors.visitedSoftBg,
+                    borderColor: colors.visitedSoftBorder,
                   }
                 : {
                     backgroundColor: hexToRgba(displayTypeInfo?.color || '#95A5A6', 0.16),
                     borderColor: hexToRgba(displayTypeInfo?.color || '#95A5A6', 0.55),
                   },
             ]}
-            onPress={handleEdit}
-            disabled={isEditMode}
-            activeOpacity={0.7}
           >
             <Text style={[styles.typeIcon, currentPlace.visited && styles.typeIconVisited]}>{displayTypeInfo?.icon || '📍'}</Text>
-          </TouchableOpacity>
+          </View>
           <View style={styles.headerContent}>
-            {isEditMode ? (
-              <TextInput
-                style={styles.titleInput}
-                value={name}
-                onChangeText={setName}
-                placeholder="Enter place name"
-                placeholderTextColor="#AAA"
-              />
-            ) : (
-              <View style={styles.titleRow}>
-                <Text
-                  style={styles.title}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  {currentPlace.name || 'Unnamed Place'}
-                </Text>
+            <View style={styles.titleRow}>
+              <Text
+                style={styles.title}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {isEditMode ? (name || 'Unnamed Place') : (currentPlace.name || 'Unnamed Place')}
+              </Text>
+              {!isGuest && !isEditMode && (
                 <TouchableOpacity
                   onPress={handleEdit}
                   hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
                 >
-                  <Text style={styles.titleEditIcon}>✎</Text>
+                  <Feather name="edit-2" size={14} color={colors.textSecondary} style={styles.titleEditIcon} />
                 </TouchableOpacity>
-              </View>
-            )}
+              )}
+            </View>
             <Text style={styles.typeLabel}>
               {displayTypeInfo?.label || 'Other'}{currentPlace.visited ? '  ·  ✓ Visited' : ''}
             </Text>
           </View>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-            <Text style={styles.closeButtonText}>✕</Text>
+            <Feather name="x" size={16} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
 
@@ -229,6 +230,17 @@ export default function PlaceDetail({ place, onClose }) {
             {isEditMode ? (
               <>
                 <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Name</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="Enter place name"
+                    placeholderTextColor={colors.textMuted}
+                  />
+                </View>
+
+                <View style={styles.section}>
                   <Text style={styles.sectionTitle}>Types (select multiple, hold to set priority)</Text>
                   <DraggableScrollView contentContainerStyle={styles.typeContainer}>
                     {Object.entries(allTypes).map(([typeKey, typeInfo]) => {
@@ -240,6 +252,7 @@ export default function PlaceDetail({ place, onClose }) {
                           key={typeKey}
                           style={[
                             styles.typeOption,
+                            typeInfo.color && { borderColor: typeInfo.color },
                             isSelected && typeInfo.color && { backgroundColor: typeInfo.color, opacity: 0.8 },
                             isPriority && styles.priorityType,
                           ]}
@@ -272,7 +285,7 @@ export default function PlaceDetail({ place, onClose }) {
                     value={description}
                     onChangeText={setDescription}
                     placeholder="Add notes about this place (optional)"
-                    placeholderTextColor="#666"
+                    placeholderTextColor={colors.textMuted}
                     multiline
                     numberOfLines={6}
                   />
@@ -359,7 +372,7 @@ export default function PlaceDetail({ place, onClose }) {
                       Linking.openURL(url).catch(() => {
                         const fallbackUrl = `https://www.google.com/maps/search/?api=1&query=${currentPlace.latitude},${currentPlace.longitude}`;
                         Linking.openURL(fallbackUrl).catch(err => {
-                          Alert.alert('Error', 'Could not open Google Maps');
+                          showAlert('Error', 'Could not open Google Maps');
                         });
                       });
                     }}
@@ -368,13 +381,17 @@ export default function PlaceDetail({ place, onClose }) {
                     <Text style={[styles.tonalButtonText, styles.tonalAccentText]}>➤ Maps</Text>
                   </TouchableOpacity>
                 )}
-                <TouchableOpacity
-                  style={[styles.tonalButton, styles.tonalDanger]}
-                  onPress={handleDelete}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.tonalButtonText, styles.tonalDangerText]}>✕ Delete</Text>
-                </TouchableOpacity>
+                {!isGuest && (
+                  <TouchableOpacity
+                    style={[styles.tonalButton, styles.tonalDanger]}
+                    onPress={handleDelete}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.tonalButtonText, styles.tonalDangerText]}>
+                      <Feather name="trash-2" size={13} color={colors.danger} /> Delete
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </>
             )}
           </View>

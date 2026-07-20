@@ -10,7 +10,7 @@ import {useTypes} from "../TypeContext";
 import {useFilter} from "../FilterContext";
 import styles from "./styles";
 import {NIGHT_MAP_STYLE} from "../../constants/mapStyle";
-import {COLORS} from "../../constants/theme";
+import {useTheme} from "../ThemeContext";
 
 
 export default function MapViewComponent({
@@ -21,13 +21,16 @@ export default function MapViewComponent({
   onPoiClick,
   mapRegion,
 }) {
+  const {colors, isDark} = useTheme();
   const {places: allPlaces, selectedPlace} = usePlaces();
   const {currentItineraryId, currentItinerary} = useItineraries();
   const {getAllTypes} = useTypes();
   const {selectedFilter, visitedFilter} = useFilter();
   const allTypes = getAllTypes();
 
-  let places = currentItinerary?.isFavorites
+  let places = currentItinerary?.isAll
+    ? allPlaces
+    : currentItinerary?.isFavorites
     ? allPlaces.filter((place) => !!place.favorite)
     : currentItineraryId
     ? allPlaces.filter((place) => place.itineraryId === currentItineraryId)
@@ -155,7 +158,7 @@ export default function MapViewComponent({
       >
         <View
           style={{
-            backgroundColor: COLORS.accent,
+            backgroundColor: colors.accent,
             borderRadius: 15,
             borderWidth: 1.5,
             borderColor: "#FFFFFF",
@@ -188,7 +191,7 @@ export default function MapViewComponent({
         region={region}
         onRegionChangeComplete={handleRegionChangeComplete}
         onPress={handleMapPress}
-        customMapStyle={NIGHT_MAP_STYLE}
+        customMapStyle={isDark ? NIGHT_MAP_STYLE : []}
         onPoiClick={(e) => {
           // Ignore POI clicks that are just the fall-through of a marker tap
           if (Date.now() - lastMarkerPressRef.current < 600) {
@@ -234,11 +237,11 @@ export default function MapViewComponent({
             : {color: "#95A5A6", icon: "📍", label: "Other"};
           const isSelected = selectedPlace?.id === place.id;
           const isVisited = !!place.visited;
-          const fillColor = isVisited ? COLORS.visitedFill : safePlaceType.color;
+          const fillColor = isVisited ? colors.visitedFill : safePlaceType.color;
           const ringColor = isSelected
-            ? COLORS.gold
+            ? colors.gold
             : isVisited
-            ? COLORS.visitedBorder
+            ? colors.visitedBorder
             : "#FFFFFF";
 
           return (

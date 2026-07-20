@@ -1,17 +1,19 @@
 import React from "react";
-import {TouchableOpacity, Text, StyleSheet} from "react-native";
+import {TouchableOpacity, StyleSheet} from "react-native";
+import {Feather} from "@expo/vector-icons";
+import {useTheme, useThemedStyles} from "../ThemeContext";
 
-const styles = StyleSheet.create({
+const createStyles = (c) => StyleSheet.create({
   button: {
     position: "absolute",
     bottom: 20,
     right: 20,
     width: 50,
     height: 50,
-    backgroundColor: "rgba(23, 26, 39, 0.92)",
+    backgroundColor: c.panelBg,
     borderRadius: 25,
     borderWidth: 1,
-    borderColor: "rgba(93, 118, 203, 0.3)",
+    borderColor: c.panelBorder,
     justifyContent: "center",
     alignItems: "center",
     shadowColor: "#000",
@@ -21,19 +23,19 @@ const styles = StyleSheet.create({
     elevation: 5,
     zIndex: 100, // Lower than itinerary menu (999) so it appears below
   },
-  icon: {
-    fontSize: 24,
-  },
 });
 
 export default function LocationButton({onPress}) {
+  const {colors} = useTheme();
+  const styles = useThemedStyles(createStyles);
+
   return (
     <TouchableOpacity
       style={styles.button}
       onPress={onPress}
       activeOpacity={0.8}
     >
-      <Text style={styles.icon}>📍</Text>
+      <Feather name="crosshair" size={22} color={colors.text} />
     </TouchableOpacity>
   );
 }

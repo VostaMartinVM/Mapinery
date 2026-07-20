@@ -1,18 +1,14 @@
 import React from 'react';
-import {View, Text, Image, Linking, StyleSheet} from 'react-native';
-import DraggableScrollView from '../DraggableScrollView';
-import {getPlacePhotoUrl} from '../../utils/placesApi';
-import {COLORS} from '../../constants/theme';
+import {View, Text, Linking, StyleSheet} from 'react-native';
+import {useThemedStyles} from '../ThemeContext';
 
-// Renders the rich Google place details (photos, rating, hours, summary...)
+// Renders the rich Google place details (rating, hours, summary...)
 // from a normalized place object. Used by the add-place sheet (live data)
 // and the place window (live data with stored snapshot as fallback).
 export default function GooglePlaceInfo({place}) {
+  const styles = useThemedStyles(createStyles);
   if (!place) return null;
 
-  const photoUrls = (place.photos || [])
-    .map((name) => getPlacePhotoUrl(name, 800))
-    .filter(Boolean);
   const openNow = place.opening_hours?.open_now;
   // weekday_text starts on Monday; JS getDay() starts on Sunday
   const todayHours =
@@ -23,14 +19,6 @@ export default function GooglePlaceInfo({place}) {
 
   return (
     <>
-      {photoUrls.length > 0 && (
-        <DraggableScrollView contentContainerStyle={styles.photoStrip}>
-          {photoUrls.map((uri, index) => (
-            <Image key={index} source={{uri}} style={styles.photo} />
-          ))}
-        </DraggableScrollView>
-      )}
-
       <View style={styles.section}>
         {isClosedDown && (
           <Text style={styles.closedWarning}>
@@ -108,54 +96,43 @@ export default function GooglePlaceInfo({place}) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c) => StyleSheet.create({
   section: {
     marginBottom: 24,
   },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '600',
-    color: COLORS.text,
+    color: c.text,
     marginBottom: 8,
   },
   infoText: {
     fontSize: 14,
-    color: '#C9D0E3',
+    color: c.textSecondary,
     marginBottom: 8,
     lineHeight: 20,
   },
   infoLink: {
-    color: COLORS.accent,
+    color: c.accent,
     textDecorationLine: 'underline',
   },
-  photoStrip: {
-    flexDirection: 'row',
-    marginBottom: 16,
-  },
-  photo: {
-    width: 170,
-    height: 115,
-    borderRadius: 12,
-    marginRight: 10,
-    backgroundColor: COLORS.surface,
-  },
   openText: {
-    color: COLORS.success,
+    color: c.success,
     fontWeight: '600',
   },
   closedText: {
-    color: COLORS.danger,
+    color: c.danger,
     fontWeight: '600',
   },
   closedWarning: {
     fontSize: 14,
-    color: COLORS.danger,
+    color: c.danger,
     fontWeight: '600',
     marginBottom: 8,
   },
   hoursText: {
     fontSize: 13,
-    color: '#AEB6CC',
+    color: c.textSecondary,
     marginBottom: 4,
   },
 });

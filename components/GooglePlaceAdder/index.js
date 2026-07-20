@@ -5,17 +5,19 @@ import {
   TouchableOpacity,
   TextInput,
   ScrollView,
-  Alert,
   Linking,
 } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import GooglePlaceInfo from '../GooglePlaceInfo';
+import { showAlert } from '../../utils/dialog';
 import { usePlaces } from '../PlaceContext';
 import { useItineraries } from '../ItineraryContext';
 import { useTypes } from '../TypeContext';
 import TypeCreateModal from '../TypeCreateModal';
 import Button from '../Button';
 import DraggableScrollView from '../DraggableScrollView';
-import styles from './styles';
+import {useTheme, useThemedStyles} from '../ThemeContext';
+import createStyles from './styles';
 
 // "tourist_attraction" -> "Tourist Attraction"
 const prettifyGoogleType = (type) =>
@@ -25,6 +27,8 @@ const prettifyGoogleType = (type) =>
     .join(' ');
 
 export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
+  const {colors} = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   // Info view first (like tapping a place in Google Maps); the add form
@@ -37,13 +41,20 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
     priorityType: null,
   });
   const { addPlace } = usePlaces();
-  const { currentItineraryId, itineraries } = useItineraries();
+  const { currentItineraryId, itineraries, getRole } = useItineraries();
   const { getAllTypes } = useTypes();
   const allTypes = getAllTypes();
+  // Guests can't add places to a shared itinerary, so those aren't targets
+  const addableItineraries = itineraries.filter((it) => getRole(it) !== 'guest');
+  const defaultSelection = () =>
+    new Set(
+      currentItineraryId &&
+      addableItineraries.some((it) => it.id === currentItineraryId)
+        ? [currentItineraryId]
+        : []
+    );
   // Target itineraries for the new place; the current one is preselected
-  const [selectedItineraryIds, setSelectedItineraryIds] = useState(
-    () => new Set(currentItineraryId ? [currentItineraryId] : [])
-  );
+  const [selectedItineraryIds, setSelectedItineraryIds] = useState(defaultSelection);
 
   // Reset the form when a different place is selected while the sheet is open
   useEffect(() => {
@@ -54,12 +65,12 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
       priorityType: null,
     });
     setIsAddingMode(false);
-    setSelectedItineraryIds(new Set(currentItineraryId ? [currentItineraryId] : []));
+    setSelectedItineraryIds(defaultSelection());
   }, [googlePlace?.place_id]);
 
   // Follow the current itinerary if it's switched while the sheet is open
   useEffect(() => {
-    setSelectedItineraryIds(new Set(currentItineraryId ? [currentItineraryId] : []));
+    setSelectedItineraryIds(defaultSelection());
   }, [currentItineraryId]);
 
   const toggleItinerary = (id) => {
@@ -98,12 +109,12 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
     if (!googlePlace || isAdding) return;
 
     if (!formData.types || formData.types.length === 0) {
-      Alert.alert('Error', 'Please select at least one type for this place.');
+      showAlert('Error', 'Please select at least one type for this place.');
       return;
     }
 
     if (selectedItineraryIds.size === 0) {
-      Alert.alert('Error', 'Please select at least one itinerary to add this place to.');
+      showAlert('Error', 'Please select at least one itinerary to add this place to.');
       return;
     }
 
@@ -111,7 +122,7 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
     const lat = googlePlace.geometry?.location?.lat;
     const lng = googlePlace.geometry?.location?.lng;
     if (!lat || !lng || lat === 0 || lng === 0) {
-      Alert.alert('Error', 'Invalid location data. Please try selecting the place again.');
+      showAlert('Error', 'Invalid location data. Please try selecting the place again.');
       return;
     }
 
@@ -131,7 +142,7 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
 
     try {
       // One place document per selected itinerary, each with a unique id
-      const targets = itineraries.filter((it) => selectedItineraryIds.has(it.id));
+      const targets = addableItineraries.filter((it) => selectedItineraryIds.has(it.id));
       let firstAdded = null;
       for (const [index, target] of targets.entries()) {
         const added = await addPlace(
@@ -154,7 +165,7 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
     } catch (error) {
       console.error('Error adding place:', error);
       const errorMessage = error?.message || 'Failed to add place. Please try again.';
-      Alert.alert('Error', errorMessage);
+      showAlert('Error', errorMessage);
     } finally {
       setIsAdding(false);
     }
@@ -186,7 +197,7 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
             )}
           </View>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-            <Text style={styles.closeButtonText}>✕</Text>
+            <Feather name="x" size={16} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
 
@@ -230,7 +241,7 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
             )}
           </View>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-            <Text style={styles.closeButtonText}>✕</Text>
+            <Feather name="x" size={16} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
 
@@ -247,7 +258,7 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
                 value={formData.name}
                 onChangeText={(text) => setFormData({ ...formData, name: text })}
                 placeholder={googlePlace.name || 'Enter place name'}
-                placeholderTextColor="#6E7791"
+                placeholderTextColor={colors.textMuted}
               />
             </View>
 
@@ -256,8 +267,8 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
               <DraggableScrollView contentContainerStyle={styles.typeContainer}>
                 {(() => {
                   const allSelected =
-                    itineraries.length > 0 &&
-                    itineraries.every((it) => selectedItineraryIds.has(it.id));
+                    addableItineraries.length > 0 &&
+                    addableItineraries.every((it) => selectedItineraryIds.has(it.id));
                   return (
                     <TouchableOpacity
                       style={[
@@ -268,8 +279,8 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
                         // Toggling off "All" falls back to just the current itinerary
                         setSelectedItineraryIds(
                           allSelected
-                            ? new Set(currentItineraryId ? [currentItineraryId] : [])
-                            : new Set(itineraries.map((it) => it.id))
+                            ? defaultSelection()
+                            : new Set(addableItineraries.map((it) => it.id))
                         );
                       }}
                     >
@@ -277,13 +288,14 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
                     </TouchableOpacity>
                   );
                 })()}
-                {itineraries.map((itinerary) => {
+                {addableItineraries.map((itinerary) => {
                   const isSelected = selectedItineraryIds.has(itinerary.id);
                   return (
                     <TouchableOpacity
                       key={itinerary.id}
                       style={[
                         styles.typeOption,
+                        itinerary.color && { borderColor: itinerary.color },
                         isSelected && styles.itineraryChipSelected,
                       ]}
                       onPress={() => toggleItinerary(itinerary.id)}
@@ -308,6 +320,7 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
                       key={type}
                       style={[
                         styles.typeOption,
+                        typeInfo.color && { borderColor: typeInfo.color },
                         isSelected && typeInfo.color && { backgroundColor: typeInfo.color, opacity: 0.8 },
                         isPriority && styles.priorityType,
                       ]}
@@ -345,7 +358,7 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
                 value={formData.description}
                 onChangeText={(text) => setFormData({ ...formData, description: text })}
                 placeholder="Add your notes about this place (optional)"
-                placeholderTextColor="#666"
+                placeholderTextColor={colors.textMuted}
                 multiline
                 numberOfLines={4}
               />

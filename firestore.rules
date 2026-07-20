@@ -1,0 +1,135 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Personal data (custom place types)
+    match /users/{userId}/{document=**} {
+      allow read, write: if signedIn() && request.auth.uid == userId;
+    }
+
+    // Invites: created by an itinerary's owner, addressed to an email.
+    // Doc id is "<itineraryId>_<email>" so the itinerary-update rule can
+    // look an invite up deterministically during acceptance.
+    match /invites/{inviteId} {
+      allow create, update: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && get(/databases/$(database)/documents/itineraries/$(request.resource.data.itineraryId)).data.ownerId == request.auth.uid
+        && request.resource.data.role in ['editor', 'guest']
+        && request.resource.data.email is string
+        && inviteId == request.resource.data.itineraryId + '_' + request.resource.data.email;
+      allow read, delete: if signedIn()
+        && (resource.data.ownerId == request.auth.uid
+            || resource.data.email == myEmail());
+    }
+
+    // Shared model: itineraries carry ownerId, memberIds, roles and
+    // memberEmails (roles[uid] is 'editor' or 'guest'; the owner is implicit).
+    match /itineraries/{itineraryId} {
+      function isOwner() {
+        return signedIn() && resource.data.ownerId == request.auth.uid;
+      }
+      function isMember() {
+        return signedIn() && request.auth.uid in resource.data.memberIds;
+      }
+      function myRole() {
+        return resource.data.roles.get(request.auth.uid, '');
+      }
+      function myInvite() {
+        return get(/databases/$(database)/documents/invites/$(itineraryId + '_' + myEmail())).data;
+      }
+      function memberKeysOnly() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['memberIds', 'roles', 'memberEmails', 'updatedAt']);
+      }
+      function onlyMyRoleEntriesChanged() {
+        return request.resource.data.roles.diff(resource.data.roles)
+            .affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.get('memberEmails', {})
+            .diff(resource.data.get('memberEmails', {}))
+            .affectedKeys().hasOnly([request.auth.uid]);
+      }
+
+      allow read: if isMember();
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.auth.uid in request.resource.data.memberIds;
+      allow delete: if isOwner();
+      allow update: if isOwner()
+        // Editors may rename/re-icon, never touch ownership or membership
+        || (isMember()
+            && myRole() == 'editor'
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['name', 'icon', 'color', 'updatedAt']))
+        // Accepting an invite: add exactly yourself, with the invited role
+        || (signedIn()
+            && !(request.auth.uid in resource.data.memberIds)
+            && memberKeysOnly()
+            && onlyMyRoleEntriesChanged()
+            && request.resource.data.memberIds.hasAll(resource.data.memberIds)
+            && request.auth.uid in request.resource.data.memberIds
+            && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+            && request.resource.data.roles[request.auth.uid] == myInvite().role)
+        // Leaving: remove exactly yourself (owner can't leave, only delete)
+        || (isMember()
+            && resource.data.ownerId != request.auth.uid
+            && memberKeysOnly()
+            && onlyMyRoleEntriesChanged()
+            && resource.data.memberIds.hasAll(request.resource.data.memberIds)
+            && !(request.auth.uid in request.resource.data.memberIds)
+            && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1);
+
+      match /places/{placeId} {
+        function itin() {
+          return get(/databases/$(database)/documents/itineraries/$(itineraryId)).data;
+        }
+        function placeRole() {
+          return itin().ownerId == request.auth.uid
+            ? 'owner'
+            : itin().roles.get(request.auth.uid, '');
+        }
+
+        // Members read via the denormalized list; a freshly joined member
+        // (not yet fanned out onto the places) reads via the parent doc.
+        allow read: if signedIn()
+          && (request.auth.uid in resource.data.memberIds
+              || request.auth.uid in itin().memberIds);
+        // New places must carry the itinerary's current member list
+        allow create: if signedIn()
+          && placeRole() in ['owner', 'editor']
+          && request.resource.data.memberIds == itin().memberIds;
+        allow delete: if signedIn() && placeRole() in ['owner', 'editor'];
+        allow update: if signedIn()
+          && (placeRole() in ['owner', 'editor']
+              // Guests may only toggle planned/visited
+              || (placeRole() == 'guest'
+                  && request.resource.data.diff(resource.data).affectedKeys()
+                       .hasOnly(['visited', 'updatedAt']))
+              // Anyone joining or leaving may sync the denormalized
+              // memberIds to exactly match the parent itinerary
+              || ((request.auth.uid in resource.data.memberIds
+                   || request.auth.uid in itin().memberIds)
+                  && request.resource.data.diff(resource.data).affectedKeys()
+                       .hasOnly(['memberIds', 'updatedAt'])
+                  && request.resource.data.memberIds == itin().memberIds));
+      }
+    }
+
+    // collectionGroup('places') reads — membership via the denormalized list
+    match /{path=**}/places/{placeId} {
+      allow read: if signedIn()
+        && request.auth.uid in resource.data.memberIds;
+    }
+
+    // Everything else is locked
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -39,7 +39,6 @@ const DETAILS_FIELD_MASK = [
   "regularOpeningHours",
   "editorialSummary",
   "businessStatus",
-  "photos",
 ].join(",");
 
 const PRICE_LEVELS = {
@@ -47,13 +46,6 @@ const PRICE_LEVELS = {
   PRICE_LEVEL_MODERATE: "$$",
   PRICE_LEVEL_EXPENSIVE: "$$$",
   PRICE_LEVEL_VERY_EXPENSIVE: "$$$$",
-};
-
-// Build a displayable image URL for a new-API photo resource name
-export const getPlacePhotoUrl = (photoName, maxWidthPx = 800) => {
-  const apiKey = getGooglePlacesApiKey();
-  if (!photoName || !apiKey) return null;
-  return `${PLACES_BASE_URL}/${photoName}/media?maxWidthPx=${maxWidthPx}&key=${apiKey}`;
 };
 
 // Convert a new-API place object to the legacy shape used across the app
@@ -85,7 +77,6 @@ const normalizePlace = (place) => {
       : null,
     editorial_summary: place.editorialSummary?.text || null,
     business_status: place.businessStatus,
-    photos: (place.photos || []).slice(0, 6).map((p) => p.name),
   };
 };
 

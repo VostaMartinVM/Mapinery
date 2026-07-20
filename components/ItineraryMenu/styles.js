@@ -1,7 +1,7 @@
 import {StyleSheet} from "react-native";
-import {COLORS, EMOJI_FONT} from "../../constants/theme";
+import {EMOJI_FONT} from "../../constants/theme";
 
-export default StyleSheet.create({
+export default (c) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "transparent",
@@ -20,9 +20,9 @@ export default StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     marginRight: 14,
-    backgroundColor: COLORS.surface,
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: c.border,
   },
   itineraryIcon: {
     ...EMOJI_FONT,
@@ -38,35 +38,27 @@ export default StyleSheet.create({
     alignItems: "center",
   },
   headerEditIcon: {
-    fontSize: 15,
     marginLeft: 8,
-    color: COLORS.textSecondary,
-    // Mirror the glyph so the pencil tip points bottom-left, the usual edit-icon direction
-    transform: [{scaleX: -1}],
   },
   closeButton: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: COLORS.surface,
+    backgroundColor: c.surface,
     justifyContent: "center",
     alignItems: "center",
     marginLeft: 12,
   },
-  closeButtonText: {
-    fontSize: 15,
-    color: COLORS.textSecondary,
-  },
   headerTitle: {
     fontSize: 19,
     fontWeight: "700",
-    color: COLORS.text,
+    color: c.text,
     letterSpacing: 0.2,
     flexShrink: 1,
   },
   headerSubtitle: {
     fontSize: 13,
-    color: COLORS.textSecondary,
+    color: c.textSecondary,
     marginTop: 3,
   },
   segmentFooter: {
@@ -81,7 +73,7 @@ export default StyleSheet.create({
   },
   segmentContainer: {
     flexDirection: "row",
-    backgroundColor: COLORS.surface,
+    backgroundColor: c.surface,
     borderRadius: 10,
     padding: 3,
   },
@@ -93,20 +85,20 @@ export default StyleSheet.create({
     justifyContent: "center",
   },
   segmentActive: {
-    backgroundColor: COLORS.accent,
+    backgroundColor: c.accent,
   },
   segmentText: {
     fontSize: 13,
     fontWeight: "500",
-    color: COLORS.textSecondary,
+    color: c.textSecondary,
   },
   segmentTextActive: {
-    color: "#FFF",
+    color: c.textOnAccent,
     fontWeight: "600",
   },
   filterContainer: {
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: c.border,
   },
   filterScrollView: {
     flexGrow: 0,
@@ -121,16 +113,16 @@ export default StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 14,
     borderRadius: 18,
-    backgroundColor: COLORS.surface,
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: c.border,
     marginRight: 8,
     height: 34,
     justifyContent: "center",
   },
   filterChipActive: {
-    borderColor: COLORS.accent,
-    backgroundColor: COLORS.accent,
+    borderColor: c.accent,
+    backgroundColor: c.accent,
   },
   filterChipIcon: {
     ...EMOJI_FONT,
@@ -138,17 +130,18 @@ export default StyleSheet.create({
     marginRight: 6,
   },
   filterChipPin: {
-    ...EMOJI_FONT,
-    fontSize: 10,
+    marginRight: 4,
+  },
+  filterChipAddIcon: {
     marginRight: 4,
   },
   filterChipText: {
     fontSize: 13,
-    color: "#C9D0E3",
+    color: c.textSecondary,
     fontWeight: "500",
   },
   filterChipTextActive: {
-    color: "#FFF",
+    color: c.textOnAccent,
     fontWeight: "600",
   },
   list: {
@@ -161,25 +154,26 @@ export default StyleSheet.create({
   placeItem: {
     flexDirection: "row",
     alignItems: "center",
-    padding: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
     marginBottom: 10,
-    backgroundColor: COLORS.surfaceTranslucent,
+    backgroundColor: c.surfaceTranslucent,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(93, 118, 203, 0.14)",
+    borderColor: c.modalBorder,
   },
   placeTypeIndicator: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     borderWidth: 1.5,
     justifyContent: "center",
     alignItems: "center",
-    marginRight: 12,
+    marginRight: 10,
   },
   placeTypeIcon: {
     ...EMOJI_FONT,
-    fontSize: 22,
+    fontSize: 19,
   },
   placeTypeIconVisited: {
     opacity: 0.55,
@@ -191,61 +185,54 @@ export default StyleSheet.create({
   placeName: {
     fontSize: 16,
     fontWeight: "600",
-    color: COLORS.text,
+    color: c.text,
     marginBottom: 2,
   },
   placeNameVisited: {
-    color: COLORS.textSecondary,
+    color: c.textSecondary,
   },
   placeTypeLabel: {
     fontSize: 12,
-    color: COLORS.textSecondary,
+    color: c.textSecondary,
     marginBottom: 2,
   },
   placeDescription: {
     fontSize: 13,
-    color: "#AEB6CC",
+    color: c.textSecondary,
   },
-  rowToggle: {
-    marginLeft: 10,
+  actionColumn: {
+    marginLeft: 6,
     alignItems: "center",
     justifyContent: "center",
   },
+  rowToggle: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 3,
+  },
   starIcon: {
     fontSize: 20,
-    color: COLORS.textMuted,
+    color: c.textMuted,
   },
   starIconActive: {
-    color: COLORS.gold,
-  },
-  pinIcon: {
-    ...EMOJI_FONT,
-    fontSize: 15,
+    color: c.gold,
   },
   pinIconInactive: {
     opacity: 0.3,
   },
   visitedToggle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: COLORS.borderLight,
+    borderColor: c.borderLight,
     justifyContent: "center",
     alignItems: "center",
-    marginLeft: 10,
+    marginLeft: 8,
   },
   visitedToggleActive: {
-    backgroundColor: COLORS.success,
-    borderColor: COLORS.success,
-  },
-  visitedToggleCheck: {
-    fontSize: 14,
-    color: COLORS.textMuted,
-    fontWeight: "bold",
-  },
-  visitedToggleCheckActive: {
-    color: "#FFF",
+    backgroundColor: c.success,
+    borderColor: c.success,
   },
   emptyContainer: {
     flex: 1,
@@ -261,12 +248,12 @@ export default StyleSheet.create({
   emptyText: {
     fontSize: 17,
     fontWeight: "600",
-    color: "#C9D0E3",
+    color: c.textSecondary,
     marginBottom: 6,
   },
   emptySubtext: {
     fontSize: 14,
-    color: COLORS.textSecondary,
+    color: c.textSecondary,
     textAlign: "center",
     lineHeight: 20,
   },

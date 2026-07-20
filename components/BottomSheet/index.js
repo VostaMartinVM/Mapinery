@@ -1,7 +1,8 @@
 import React, {useState, useEffect, useRef} from "react";
 import {View, TouchableOpacity, Animated, Dimensions} from "react-native";
 import {PanGestureHandler, State} from "react-native-gesture-handler";
-import styles from "./styles";
+import {useThemedStyles} from "../ThemeContext";
+import createStyles from "./styles";
 
 const SCREEN_HEIGHT = Dimensions.get("window").height;
 const SHEET_HEIGHT = SCREEN_HEIGHT * 0.65;
@@ -9,6 +10,7 @@ const DISMISS_DISTANCE = SHEET_HEIGHT * 0.25;
 const DISMISS_VELOCITY = 800;
 
 export default function BottomSheet({visible, onClose, children}) {
+  const styles = useThemedStyles(createStyles);
   const [rendered, setRendered] = useState(false);
   const translateY = useRef(new Animated.Value(SHEET_HEIGHT)).current;
   const dragStartRef = useRef(0);

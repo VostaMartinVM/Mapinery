@@ -1,12 +1,13 @@
 import {StyleSheet, Platform} from "react-native";
-import {COLORS, BLUR_BACKDROP} from "../../constants/theme";
+import {BLUR_BACKDROP} from "../../constants/theme";
 
-export default StyleSheet.create({
+export default (c) => StyleSheet.create({
   container: {
     position: "absolute",
     top: 50,
     left: 10,
-    right: 10,
+    // Leaves room for the round account button in the top-right corner
+    right: 64,
     maxHeight: 250,
     zIndex: 1001,
   },
@@ -16,13 +17,14 @@ export default StyleSheet.create({
   },
   inputWrapper: {
     flex: 1,
+    height: 44,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(23, 26, 39, 0.92)",
+    backgroundColor: c.panelBg,
     ...BLUR_BACKDROP,
-    borderRadius: 24,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: "rgba(93, 118, 203, 0.25)",
+    borderColor: c.panelBorder,
     paddingRight: 8,
     shadowColor: "#000",
     shadowOffset: {width: 0, height: 2},
@@ -31,14 +33,14 @@ export default StyleSheet.create({
     elevation: 4,
   },
   inputWrapperFocused: {
-    borderColor: COLORS.accent,
+    borderColor: c.accent,
   },
   searchInput: {
     flex: 1,
-    height: 44,
+    height: "100%",
     paddingHorizontal: 16,
     fontSize: 16,
-    color: COLORS.text,
+    color: c.text,
     // The browser draws its own rectangular focus outline around the input,
     // ignoring the pill shape — suppress it; the wrapper highlights instead.
     ...Platform.select({web: {outlineStyle: "none"}}),
@@ -47,14 +49,10 @@ export default StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: COLORS.surface,
+    backgroundColor: c.surface,
     justifyContent: "center",
     alignItems: "center",
     marginRight: 4,
-  },
-  closeButtonText: {
-    fontSize: 15,
-    color: COLORS.textSecondary,
   },
   loadingContainer: {
     padding: 20,
@@ -63,21 +61,21 @@ export default StyleSheet.create({
   loadingText: {
     marginTop: 8,
     fontSize: 14,
-    color: COLORS.textSecondary,
+    color: c.textSecondary,
   },
   resultsList: {
     maxHeight: 200,
-    backgroundColor: "rgba(23, 26, 39, 0.94)",
+    backgroundColor: c.sheetBg,
     ...BLUR_BACKDROP,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(93, 118, 203, 0.2)",
+    borderColor: c.modalBorder,
     marginTop: 8,
   },
   resultItem: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: c.border,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
@@ -90,14 +88,14 @@ export default StyleSheet.create({
   },
   resultMainText: {
     fontSize: 16,
-    color: COLORS.text,
+    color: c.text,
     fontWeight: "500",
     marginBottom: 4,
     flex: 1,
   },
   resultSecondaryText: {
     fontSize: 14,
-    color: COLORS.textSecondary,
+    color: c.textSecondary,
     flex: 1,
   },
   emptyContainer: {
@@ -106,6 +104,6 @@ export default StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
-    color: COLORS.textMuted,
+    color: c.textMuted,
   },
 });
