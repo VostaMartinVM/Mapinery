@@ -129,6 +129,9 @@ export default (c) => StyleSheet.create({
     fontSize: 14,
     marginRight: 6,
   },
+  filterChipIconImage: {
+    marginRight: 6,
+  },
   filterChipPin: {
     marginRight: 4,
   },

@@ -184,6 +184,9 @@ export default (c) => StyleSheet.create({
     fontSize: 16,
     marginRight: 6,
   },
+  typeOptionIconImage: {
+    marginRight: 6,
+  },
   typeOptionText: {
     fontSize: 14,
     color: c.text,
@@ -202,6 +205,17 @@ export default (c) => StyleSheet.create({
     color: c.textOnAccent,
     fontSize: 14,
     fontWeight: '600',
+  },
+  manageTypeButton: {
+    width: 36,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: c.surface,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: c.border,
+    marginLeft: 8,
   },
   textArea: {
     borderWidth: 1,

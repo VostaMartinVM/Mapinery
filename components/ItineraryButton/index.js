@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Text, TouchableOpacity, Animated, StyleSheet } from 'react-native';
+import { TouchableOpacity, Animated, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useItineraries } from '../ItineraryContext';
 import { useTheme, useThemedStyles } from '../ThemeContext';
 import { EMOJI_FONT, hexToRgba } from '../../constants/theme';
 import ItineraryListModal from '../ItineraryListModal';
+import EmojiGlyph from '../EmojiGlyph';
 
 const SWITCHER_BOTTOM = 80;
 
@@ -70,7 +71,7 @@ export default function ItineraryButton({ onPress, menuOpen = false }) {
         ]}
         onPress={onPress}
       >
-        <Text style={styles.icon}>{currentItinerary?.icon || '📋'}</Text>
+        <EmojiGlyph emoji={currentItinerary?.icon || '📋'} size={24} textStyle={styles.icon} />
       </TouchableOpacity>
 
       <Animated.View

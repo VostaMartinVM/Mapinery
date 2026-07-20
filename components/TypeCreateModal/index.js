@@ -4,12 +4,14 @@ import {
   Text,
   Modal,
   TextInput,
+  ScrollView,
   StyleSheet,
 } from 'react-native';
 import { showAlert } from '../../utils/dialog';
 import { useTypes } from '../TypeContext';
 import Button from '../Button';
-import RgbColorPicker, { toHex } from '../RgbColorPicker';
+import ColorPicker, { toHex } from '../ColorPicker';
+import IconPicker from '../IconPicker';
 import { useTheme, useThemedStyles } from '../ThemeContext';
 import { BLUR_BACKDROP } from '../../constants/theme';
 
@@ -77,27 +79,22 @@ export default function TypeCreateModal({ visible, onClose, onTypeCreated }) {
         <View style={styles.modal}>
           <Text style={styles.title}>Create New Type</Text>
 
-          <Text style={styles.label}>Type Name</Text>
-          <TextInput
-            style={styles.input}
-            value={typeName}
-            onChangeText={setTypeName}
-            placeholder="Enter type name (e.g., Museum, Park)"
-            placeholderTextColor={colors.textMuted}
-          />
+          <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
+            <Text style={styles.label}>Type Name</Text>
+            <TextInput
+              style={styles.input}
+              value={typeName}
+              onChangeText={setTypeName}
+              placeholder="Enter type name (e.g., Museum, Park)"
+              placeholderTextColor={colors.textMuted}
+            />
 
-          <Text style={styles.label}>Icon (Emoji)</Text>
-          <TextInput
-            style={styles.input}
-            value={typeIcon}
-            onChangeText={setTypeIcon}
-            placeholder="📍"
-            placeholderTextColor={colors.textMuted}
-            maxLength={2}
-          />
+            <Text style={styles.label}>Icon (Emoji)</Text>
+            <IconPicker value={typeIcon} onChange={setTypeIcon} />
 
-          <Text style={styles.label}>Color</Text>
-          <RgbColorPicker value={rgb} onChange={setRgb} />
+            <Text style={styles.label}>Color</Text>
+            <ColorPicker value={rgb} onChange={setRgb} />
+          </ScrollView>
 
           <View style={styles.actions}>
             <Button
@@ -133,7 +130,17 @@ const createStyles = (c) => StyleSheet.create({
     padding: 24,
     width: '85%',
     maxWidth: 400,
+    // height + maxHeight together, not maxHeight alone: see ItineraryEditModal
+    // for why — on native, maxHeight alone left the inner ScrollView with
+    // no definite height to fill, collapsing it to nothing.
+    height: '80%',
     maxHeight: '80%',
+    // Without this, content taller than the fixed height above spills
+    // past the modal's rounded card instead of scrolling within it.
+    overflow: 'hidden',
+  },
+  scrollArea: {
+    flex: 1,
   },
   title: {
     fontSize: 24,

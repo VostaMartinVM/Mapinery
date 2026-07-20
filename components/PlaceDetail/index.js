@@ -7,12 +7,14 @@ import { useItineraries } from '../ItineraryContext';
 import { useTypes } from '../TypeContext';
 import { hexToRgba } from '../../constants/theme';
 import TypeCreateModal from '../TypeCreateModal';
+import TypeListModal from '../TypeListModal';
 import Button from '../Button';
 import DraggableScrollView from '../DraggableScrollView';
 import LinkedText from '../LinkedText';
 import GooglePlaceInfo from '../GooglePlaceInfo';
 import { getPlaceDetails } from '../../utils/placesApi';
 import { useTheme, useThemedStyles } from '../ThemeContext';
+import EmojiGlyph from '../EmojiGlyph';
 import createStyles from './styles';
 
 export default function PlaceDetail({ place, onClose }) {
@@ -27,6 +29,7 @@ export default function PlaceDetail({ place, onClose }) {
   const [selectedTypes, setSelectedTypes] = useState([]);
   const [priorityType, setPriorityType] = useState(null);
   const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
+  const [showTypeListModal, setShowTypeListModal] = useState(false);
   const [liveGoogleInfo, setLiveGoogleInfo] = useState(null);
 
   const allTypes = getAllTypes();
@@ -192,7 +195,11 @@ export default function PlaceDetail({ place, onClose }) {
                   },
             ]}
           >
-            <Text style={[styles.typeIcon, currentPlace.visited && styles.typeIconVisited]}>{displayTypeInfo?.icon || '📍'}</Text>
+            <EmojiGlyph
+              emoji={displayTypeInfo?.icon || '📍'}
+              size={26}
+              textStyle={[styles.typeIcon, currentPlace.visited && styles.typeIconVisited]}
+            />
           </View>
           <View style={styles.headerContent}>
             <View style={styles.titleRow}>
@@ -263,7 +270,12 @@ export default function PlaceDetail({ place, onClose }) {
                             }
                           }}
                         >
-                          <Text style={styles.typeOptionIcon}>{typeInfo.icon || '📍'}</Text>
+                          <EmojiGlyph
+                            emoji={typeInfo.icon || '📍'}
+                            size={16}
+                            textStyle={styles.typeOptionIcon}
+                            imageStyle={styles.typeOptionIconImage}
+                          />
                           <Text style={styles.typeOptionText}>{typeInfo.label || typeKey}</Text>
                           {isPriority && isSelected && <Text style={styles.priorityBadge}>★</Text>}
                         </TouchableOpacity>
@@ -274,6 +286,12 @@ export default function PlaceDetail({ place, onClose }) {
                       onPress={() => setShowTypeCreateModal(true)}
                     >
                       <Text style={styles.addTypeButtonText}>+ New Type</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.manageTypeButton}
+                      onPress={() => setShowTypeListModal(true)}
+                    >
+                      <Feather name="settings" size={14} color={colors.textSecondary} />
                     </TouchableOpacity>
                   </DraggableScrollView>
                 </View>
@@ -305,7 +323,12 @@ export default function PlaceDetail({ place, onClose }) {
                       const typeColor = typeInfo?.color || '#95A5A6';
                       return (
                         <View key={typeKey} style={[styles.typeOption, { backgroundColor: typeColor + '40', borderColor: typeColor }, isPriority && styles.priorityType]}>
-                          <Text style={styles.typeOptionIcon}>{typeInfo?.icon || '📍'}</Text>
+                          <EmojiGlyph
+                            emoji={typeInfo?.icon || '📍'}
+                            size={16}
+                            textStyle={styles.typeOptionIcon}
+                            imageStyle={styles.typeOptionIconImage}
+                          />
                           <Text style={styles.typeOptionText}>{typeInfo?.label || typeKey}</Text>
                           {isPriority && <Text style={styles.priorityBadge}>★</Text>}
                         </View>
@@ -401,6 +424,11 @@ export default function PlaceDetail({ place, onClose }) {
         visible={showTypeCreateModal}
         onClose={() => setShowTypeCreateModal(false)}
         onTypeCreated={handleTypeCreated}
+      />
+
+      <TypeListModal
+        visible={showTypeListModal}
+        onClose={() => setShowTypeListModal(false)}
       />
     </>
   );

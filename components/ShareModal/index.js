@@ -14,6 +14,7 @@ import {useItineraries} from "../ItineraryContext";
 import {useAuth} from "../AuthContext";
 import firestoreService from "../../utils/firebase";
 import Button from "../Button";
+import EmojiGlyph from "../EmojiGlyph";
 import {useTheme, useThemedStyles} from "../ThemeContext";
 import {BLUR_BACKDROP, EMOJI_FONT} from "../../constants/theme";
 
@@ -201,7 +202,8 @@ export default function ShareModal({visible, onClose, itineraryId}) {
             </View>
 
             <Text style={styles.itineraryLine} numberOfLines={1}>
-              {itinerary.icon} {itinerary.name}
+              <EmojiGlyph emoji={itinerary.icon} size={16} textStyle={styles.itineraryLine} />{" "}
+              {itinerary.name}
             </Text>
 
             <ScrollView

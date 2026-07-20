@@ -42,8 +42,11 @@ export default (c) => StyleSheet.create({
     fontSize: 16,
     color: c.text,
     // The browser draws its own rectangular focus outline around the input,
-    // ignoring the pill shape — suppress it; the wrapper highlights instead.
-    ...Platform.select({web: {outlineStyle: "none"}}),
+    // ignoring the pill shape — suppress it (ThemeContext's global focus
+    // ring would have the same mismatch here, since this input only covers
+    // part of the pill-shaped wrapper); the wrapper's border color change
+    // highlights focus instead.
+    ...Platform.select({web: {outlineStyle: "none", boxShadow: "none"}}),
   },
   closeButton: {
     width: 28,

@@ -5,12 +5,14 @@ import {
   Modal,
   TouchableOpacity,
   TextInput,
+  ScrollView,
   StyleSheet,
   Animated,
 } from 'react-native';
 import { useItineraries } from '../ItineraryContext';
 import Button from '../Button';
-import RgbColorPicker, { toHex, hexToRgb } from '../RgbColorPicker';
+import ColorPicker, { toHex, hexToRgb } from '../ColorPicker';
+import IconPicker from '../IconPicker';
 import { showAlert } from '../../utils/dialog';
 import { useTheme, useThemedStyles } from '../ThemeContext';
 import { BLUR_BACKDROP } from '../../constants/theme';
@@ -118,27 +120,22 @@ export default function ItineraryEditModal({ visible, onClose, itinerary }) {
           <View style={styles.modal}>
           <Text style={styles.title}>Edit Itinerary</Text>
 
-          <Text style={styles.label}>Name</Text>
-          <TextInput
-            style={styles.input}
-            value={name}
-            onChangeText={setName}
-            placeholder="Enter itinerary name"
-            placeholderTextColor={colors.textMuted}
-          />
+          <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
+            <Text style={styles.label}>Name</Text>
+            <TextInput
+              style={styles.input}
+              value={name}
+              onChangeText={setName}
+              placeholder="Enter itinerary name"
+              placeholderTextColor={colors.textMuted}
+            />
 
-          <Text style={styles.label}>Icon (Emoji)</Text>
-          <TextInput
-            style={styles.input}
-            value={icon}
-            onChangeText={setIcon}
-            placeholder="📋"
-            placeholderTextColor={colors.textMuted}
-            maxLength={2}
-          />
+            <Text style={styles.label}>Icon (Emoji)</Text>
+            <IconPicker value={icon} onChange={setIcon} />
 
-          <Text style={styles.label}>Color</Text>
-          <RgbColorPicker value={color} onChange={setColor} />
+            <Text style={styles.label}>Color</Text>
+            <ColorPicker value={color} onChange={setColor} />
+          </ScrollView>
 
             <View style={styles.actions}>
               <Button
@@ -187,6 +184,21 @@ const createStyles = (c) => StyleSheet.create({
     padding: 24,
     width: '85%',
     maxWidth: 400,
+    // height + maxHeight together, not maxHeight alone: the inner
+    // ScrollView (flex:1) needs a definite height to measure itself
+    // against. On native (Yoga), maxHeight alone leaves that ambiguous and
+    // the ScrollView can resolve to zero height — the fields disappear,
+    // leaving just the title. Browsers' CSS flexbox tolerates maxHeight
+    // alone, which is why this only showed up on a real device.
+    height: '85%',
+    maxHeight: '85%',
+    // Without this, content taller than the fixed height above spills
+    // past the modal's rounded card instead of scrolling within it —
+    // the ScrollView needs a clipped, bounded box to actually scroll in.
+    overflow: 'hidden',
+  },
+  scrollArea: {
+    flex: 1,
   },
   title: {
     fontSize: 22,

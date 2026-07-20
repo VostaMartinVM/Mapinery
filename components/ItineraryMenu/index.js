@@ -9,7 +9,9 @@ import {useFilter} from "../FilterContext";
 import DraggableScrollView from "../DraggableScrollView";
 import ItineraryEditModal from "../ItineraryEditModal";
 import TypeCreateModal from "../TypeCreateModal";
+import TypeListModal from "../TypeListModal";
 import ItineraryListModal from "../ItineraryListModal";
+import EmojiGlyph from "../EmojiGlyph";
 import {hexToRgba} from "../../constants/theme";
 import {useTheme, useThemedStyles} from "../ThemeContext";
 import createStyles from "./styles";
@@ -35,6 +37,7 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showListModal, setShowListModal] = useState(false);
   const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
+  const [showTypeListModal, setShowTypeListModal] = useState(false);
 
   const currentIndex = itineraries.findIndex(it => it.id === currentItineraryId);
   // Role on the current list: guests can only toggle visited state
@@ -162,9 +165,11 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
                 },
           ]}
         >
-          <Text style={[styles.placeTypeIcon, isVisited && styles.placeTypeIconVisited]}>
-            {safePlaceType.icon}
-          </Text>
+          <EmojiGlyph
+            emoji={safePlaceType.icon}
+            size={19}
+            textStyle={[styles.placeTypeIcon, isVisited && styles.placeTypeIconVisited]}
+          />
         </View>
         <View style={styles.placeContent}>
           <Text
@@ -176,7 +181,13 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
           </Text>
           <Text style={styles.placeTypeLabel} numberOfLines={1}>
             {safePlaceType.label}
-            {sourceItinerary ? `  ·  ${sourceItinerary.icon || ''} ${sourceItinerary.name}` : ''}
+            {sourceItinerary ? (
+              <>
+                {"  ·  "}
+                <EmojiGlyph emoji={sourceItinerary.icon} size={12} textStyle={styles.placeTypeLabel} />
+                {` ${sourceItinerary.name}`}
+              </>
+            ) : ''}
             {isVisited ? '  ·  Visited' : ''}
           </Text>
           {item.description ? (
@@ -243,14 +254,14 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
             onPress={() => setShowListModal(true)}
             activeOpacity={0.7}
           >
-            <Text style={styles.itineraryIcon}>{currentItinerary?.icon || '📋'}</Text>
+            <EmojiGlyph emoji={currentItinerary?.icon || '📋'} size={26} textStyle={styles.itineraryIcon} />
           </TouchableOpacity>
           <View style={styles.headerContent}>
             <View style={styles.headerTitleRow}>
               <Text style={styles.headerTitle} numberOfLines={1}>
                 {currentItinerary?.name || 'Places to visit'}
               </Text>
-              {!isGuest && !isAllList && (
+              {!isGuest && !isAllList && !isFavoritesList && (
                 <TouchableOpacity
                   onPress={() => setShowEditModal(true)}
                   hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
@@ -312,7 +323,12 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
                   style={styles.filterChipPin}
                 />
               )}
-              <Text style={styles.filterChipIcon}>{typeInfo.icon || '📍'}</Text>
+              <EmojiGlyph
+                emoji={typeInfo.icon || '📍'}
+                size={14}
+                textStyle={styles.filterChipIcon}
+                imageStyle={styles.filterChipIconImage}
+              />
               <Text
                 style={[
                   styles.filterChipText,
@@ -334,6 +350,12 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
               style={styles.filterChipAddIcon}
             />
             <Text style={styles.filterChipText}>New Type</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.filterChip}
+            onPress={() => setShowTypeListModal(true)}
+          >
+            <Feather name="settings" size={13} color={colors.textSecondary} />
           </TouchableOpacity>
         </DraggableScrollView>
       </View>
@@ -399,6 +421,11 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
         visible={showTypeCreateModal}
         onClose={() => setShowTypeCreateModal(false)}
         onTypeCreated={(typeKey) => setSelectedFilter(typeKey)}
+      />
+
+      <TypeListModal
+        visible={showTypeListModal}
+        onClose={() => setShowTypeListModal(false)}
       />
     </View>
   );

@@ -14,7 +14,9 @@ import {Feather, MaterialCommunityIcons} from "@expo/vector-icons";
 import {useItineraries} from "../ItineraryContext";
 import {usePlaces} from "../PlaceContext";
 import Button from "../Button";
-import RgbColorPicker, {toHex} from "../RgbColorPicker";
+import ColorPicker, {toHex} from "../ColorPicker";
+import IconPicker from "../IconPicker";
+import EmojiGlyph from "../EmojiGlyph";
 import ShareModal from "../ShareModal";
 import ItineraryEditModal from "../ItineraryEditModal";
 import {showAlert, showConfirm} from "../../utils/dialog";
@@ -205,8 +207,10 @@ export default function ItineraryListModal({visible, onClose}) {
     const canShare = !item.isFavorites && !item.isAll && !isEditMode;
     // Favorites always sorts first and All is virtual, so neither is pinnable
     const canPin = canShare;
-    // Guests can't rename/re-color a shared list; the All view is virtual
-    const canEdit = !item.isAll && !isEditMode && getRole(item) !== "guest";
+    // Guests can't rename/re-color a shared list; Favorites' name/icon/color
+    // are fixed and the All view is virtual — neither is editable
+    const canEdit =
+      !item.isFavorites && !item.isAll && !isEditMode && getRole(item) !== "guest";
     return (
       <TouchableOpacity
         style={[
@@ -245,7 +249,7 @@ export default function ItineraryListModal({visible, onClose}) {
             },
           ]}
         >
-          <Text style={styles.icon}>{item.icon}</Text>
+          <EmojiGlyph emoji={item.icon} size={22} textStyle={styles.icon} />
         </View>
         <View style={styles.itemContent}>
           <View style={styles.nameRow}>
@@ -379,18 +383,14 @@ export default function ItineraryListModal({visible, onClose}) {
 
                   <View>
                     <Text style={styles.label}>Icon (Emoji)</Text>
-                    <TextInput
-                      style={styles.input}
+                    <IconPicker
                       value={createFormData.icon}
-                      onChangeText={(text) =>
-                        setCreateFormData({...createFormData, icon: text})
+                      onChange={(icon) =>
+                        setCreateFormData({...createFormData, icon})
                       }
-                      placeholder="📋"
-                      placeholderTextColor={colors.textMuted}
-                      maxLength={2}
                     />
-                    <Text style={styles.label}>Color</Text>
-                    <RgbColorPicker
+                    <Text style={[styles.label, {marginTop: 16}]}>Color</Text>
+                    <ColorPicker
                       value={createFormData.color}
                       onChange={(color) =>
                         setCreateFormData({...createFormData, color})

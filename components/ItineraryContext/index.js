@@ -22,7 +22,7 @@ export const ALL_ITINERARY = {
   isAll: true,
 };
 
-// Favorites defaults to gold unless the user picks their own color
+// Favorites' color is fixed gold — not user-customizable (see sortedItineraries)
 const FAVORITES_DEFAULT_COLOR = "#FFD700";
 
 // Favorites always comes first, the rest keep creation order
@@ -246,13 +246,16 @@ export const ItineraryProvider = ({children}) => {
     return itinerary.roles?.[uid] || "guest";
   };
 
-  // Favorites first, then pinned lists, then creation order
+  // Favorites first, then pinned lists, then creation order. Favorites'
+  // name/icon/color are fixed (not user-editable — see ItineraryListModal's
+  // canEdit) so they're always forced here rather than only defaulted when
+  // unset; that also self-heals any stray value a past edit may have saved.
   const sortedItineraries = useMemo(
     () =>
       itineraries
         .map((it) =>
-          it.isFavorites && !it.color
-            ? {...it, color: FAVORITES_DEFAULT_COLOR}
+          it.isFavorites
+            ? {...it, name: "Favorites", icon: "⭐", color: FAVORITES_DEFAULT_COLOR}
             : it
         )
         .sort(

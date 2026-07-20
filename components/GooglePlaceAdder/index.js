@@ -14,8 +14,10 @@ import { usePlaces } from '../PlaceContext';
 import { useItineraries } from '../ItineraryContext';
 import { useTypes } from '../TypeContext';
 import TypeCreateModal from '../TypeCreateModal';
+import TypeListModal from '../TypeListModal';
 import Button from '../Button';
 import DraggableScrollView from '../DraggableScrollView';
+import EmojiGlyph from '../EmojiGlyph';
 import {useTheme, useThemedStyles} from '../ThemeContext';
 import createStyles from './styles';
 
@@ -30,6 +32,7 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
   const {colors} = useTheme();
   const styles = useThemedStyles(createStyles);
   const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
+  const [showTypeListModal, setShowTypeListModal] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   // Info view first (like tapping a place in Google Maps); the add form
   // only opens after pressing "Add to Itinerary".
@@ -300,7 +303,12 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
                       ]}
                       onPress={() => toggleItinerary(itinerary.id)}
                     >
-                      <Text style={styles.typeOptionIcon}>{itinerary.icon || '📋'}</Text>
+                      <EmojiGlyph
+                        emoji={itinerary.icon || '📋'}
+                        size={16}
+                        textStyle={styles.typeOptionIcon}
+                        imageStyle={styles.typeOptionIconImage}
+                      />
                       <Text style={styles.typeOptionText}>{itinerary.name}</Text>
                     </TouchableOpacity>
                   );
@@ -331,7 +339,12 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
                         }
                       }}
                     >
-                      <Text style={styles.typeOptionIcon}>{typeInfo?.icon || '📍'}</Text>
+                      <EmojiGlyph
+                        emoji={typeInfo?.icon || '📍'}
+                        size={16}
+                        textStyle={styles.typeOptionIcon}
+                        imageStyle={styles.typeOptionIconImage}
+                      />
                       <Text style={styles.typeOptionText}>{typeInfo?.label || type}</Text>
                       {isPriority && isSelected && <Text style={styles.priorityBadge}>★</Text>}
                     </TouchableOpacity>
@@ -342,6 +355,12 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
                   onPress={() => setShowTypeCreateModal(true)}
                 >
                   <Text style={styles.addTypeButtonText}>+ New Type</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.manageTypeButton}
+                  onPress={() => setShowTypeListModal(true)}
+                >
+                  <Feather name="settings" size={14} color={colors.textSecondary} />
                 </TouchableOpacity>
               </DraggableScrollView>
               {formData.priorityType && formData.types.includes(formData.priorityType) && (
@@ -391,6 +410,11 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
           }
           setShowTypeCreateModal(false);
         }}
+      />
+
+      <TypeListModal
+        visible={showTypeListModal}
+        onClose={() => setShowTypeListModal(false)}
       />
     </>
   );
