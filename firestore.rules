@@ -8,8 +8,18 @@ service cloud.firestore {
     function myEmail() {
       return request.auth.token.email.lower();
     }
+    // "/" specifically broke a type label becoming a Firestore document id
+    // (see utils/typeKey.js's sanitizeTypeKey) — the client now sanitizes
+    // that key so it can't crash, but this blocks the character at write
+    // time everywhere a free-text name/label is stored, so the client-side
+    // check (utils/validateName.js) can't be bypassed by a direct write.
+    function hasForbiddenChars(value) {
+      return value is string && value.matches('.*/.*');
+    }
 
-    // Personal data (custom place types)
+    // Personal data: per-user prefs (itinerary/type pins, migration marker)
+    // and the now-legacy per-user custom-types doc, read once during the
+    // one-time migration to itinerary-scoped types and otherwise unused.
     match /users/{userId}/{document=**} {
       allow read, write: if signedIn() && request.auth.uid == userId;
     }
@@ -29,6 +39,38 @@ service cloud.firestore {
             || resource.data.email == myEmail());
     }
 
+    // Type requests: an editor asks the owner to add a type to a shared
+    // itinerary, since only the owner can write an itinerary's types
+    // directly. Doc id is "<itineraryId>_<requesterUid>" — same
+    // anti-spoofing trick as invites, and caps one open request per editor
+    // per itinerary at a time.
+    match /typeRequests/{requestId} {
+      // Fixed path (request.resource.data.itineraryId on a single-document
+      // write, never resource.data of a varying list result) — cached/billed
+      // once per request. See places/itin() for the general rule.
+      function requestItinerary() {
+        return get(/databases/$(database)/documents/itineraries/$(request.resource.data.itineraryId)).data;
+      }
+
+      allow create: if signedIn()
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.ownerId == requestItinerary().ownerId
+        && requestItinerary().roles.get(request.auth.uid, '') == 'editor'
+        && requestId == request.resource.data.itineraryId + '_' + request.auth.uid;
+      allow read, delete: if signedIn()
+        && (resource.data.ownerId == request.auth.uid
+            || resource.data.requesterUid == request.auth.uid);
+      // Only the owner resolves a pending request, and only the
+      // status/response — nothing else about the original request changes.
+      allow update: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['accepted', 'rejected']
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'responseMessage', 'respondedAt']);
+    }
+
     // Shared model: itineraries carry ownerId, memberIds, roles and
     // memberEmails (roles[uid] is 'editor' or 'guest'; the owner is implicit).
     match /itineraries/{itineraryId} {
@@ -41,6 +83,8 @@ service cloud.firestore {
       function myRole() {
         return resource.data.roles.get(request.auth.uid, '');
       }
+      // Fixed path (itineraryId + the caller's own email) — cached/billed
+      // once per request. See places/itin() for the general rule.
       function myInvite() {
         return get(/databases/$(database)/documents/invites/$(itineraryId + '_' + myEmail())).data;
       }
@@ -55,18 +99,27 @@ service cloud.firestore {
             .diff(resource.data.get('memberEmails', {}))
             .affectedKeys().hasOnly([request.auth.uid]);
       }
+      function validName() {
+        return request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && !hasForbiddenChars(request.resource.data.name);
+      }
 
       allow read: if isMember();
       allow create: if signedIn()
         && request.resource.data.ownerId == request.auth.uid
-        && request.auth.uid in request.resource.data.memberIds;
+        && request.auth.uid in request.resource.data.memberIds
+        && validName();
       allow delete: if isOwner();
-      allow update: if isOwner()
-        // Editors may rename/re-icon, never touch ownership or membership
+      allow update: if (isOwner() && validName())
+        // Editors may rename/re-icon this itinerary, never touch its types
+        // (only the owner manages the type library — for now), ownership,
+        // or membership
         || (isMember()
             && myRole() == 'editor'
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['name', 'icon', 'color', 'updatedAt']))
+                 .hasOnly(['name', 'icon', 'color', 'updatedAt'])
+            && validName())
         // Accepting an invite: add exactly yourself, with the invited role
         || (signedIn()
             && !(request.auth.uid in resource.data.memberIds)
@@ -86,6 +139,11 @@ service cloud.firestore {
             && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1);
 
       match /places/{placeId} {
+        // itin() resolves a fixed path (itineraryId only) regardless of
+        // which place doc is being evaluated, so Firestore caches/bills it
+        // once per request rather than once per document returned by a list
+        // query — never key a get() here off resource.data of the document
+        // being read, or that cheap-list-query property is lost.
         function itin() {
           return get(/databases/$(database)/documents/itineraries/$(itineraryId)).data;
         }
@@ -95,36 +153,33 @@ service cloud.firestore {
             : itin().roles.get(request.auth.uid, '');
         }
 
-        // Members read via the denormalized list; a freshly joined member
-        // (not yet fanned out onto the places) reads via the parent doc.
-        allow read: if signedIn()
-          && (request.auth.uid in resource.data.memberIds
-              || request.auth.uid in itin().memberIds);
-        // New places must carry the itinerary's current member list
-        allow create: if signedIn()
-          && placeRole() in ['owner', 'editor']
-          && request.resource.data.memberIds == itin().memberIds;
+        allow read: if signedIn() && request.auth.uid in itin().memberIds;
+        allow create: if signedIn() && placeRole() in ['owner', 'editor'];
         allow delete: if signedIn() && placeRole() in ['owner', 'editor'];
         allow update: if signedIn()
           && (placeRole() in ['owner', 'editor']
-              // Guests may only toggle planned/visited
+              // Guests may only toggle planned/visited or pin state
               || (placeRole() == 'guest'
                   && request.resource.data.diff(resource.data).affectedKeys()
-                       .hasOnly(['visited', 'updatedAt']))
-              // Anyone joining or leaving may sync the denormalized
-              // memberIds to exactly match the parent itinerary
-              || ((request.auth.uid in resource.data.memberIds
-                   || request.auth.uid in itin().memberIds)
-                  && request.resource.data.diff(resource.data).affectedKeys()
-                       .hasOnly(['memberIds', 'updatedAt'])
-                  && request.resource.data.memberIds == itin().memberIds));
+                       .hasOnly(['visited', 'pinned', 'updatedAt'])));
       }
-    }
 
-    // collectionGroup('places') reads — membership via the denormalized list
-    match /{path=**}/places/{placeId} {
-      allow read: if signedIn()
-        && request.auth.uid in resource.data.memberIds;
+      match /types/{typeKey} {
+        // Same fixed-path get() as places/itin() above — cached/billed once
+        // per request, not per type doc returned by a list query.
+        function itin() {
+          return get(/databases/$(database)/documents/itineraries/$(itineraryId)).data;
+        }
+        function validLabel() {
+          return request.resource.data.label is string
+            && request.resource.data.label.size() > 0
+            && !hasForbiddenChars(request.resource.data.label);
+        }
+
+        allow read: if signedIn() && request.auth.uid in itin().memberIds;
+        allow create, update: if signedIn() && itin().ownerId == request.auth.uid && validLabel();
+        allow delete: if signedIn() && itin().ownerId == request.auth.uid;
+      }
     }
 
     // Everything else is locked

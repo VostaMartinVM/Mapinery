@@ -13,7 +13,11 @@ import {Feather} from "@expo/vector-icons";
 import {useAuth} from "../AuthContext";
 import {useTheme, useThemedStyles} from "../ThemeContext";
 import {getAuthErrorMessage} from "../../utils/auth";
+import {showAlert} from "../../utils/dialog";
+import firestoreService from "../../utils/firebase";
 import Button from "../Button";
+import EmojiGlyph from "../EmojiGlyph";
+import TypeCreateModal from "../TypeCreateModal";
 import {BLUR_BACKDROP, EMOJI_FONT} from "../../constants/theme";
 
 const THEME_OPTIONS = [
@@ -21,7 +25,7 @@ const THEME_OPTIONS = [
   {key: "light", label: "Light", icon: "☀️", hint: "Bright and clean"},
 ];
 
-export default function SettingsModal({visible, onClose}) {
+export default function SettingsModal({visible, onClose, incomingRequests = [], resolvedRequests = []}) {
   const {
     user,
     hasPasswordProvider,
@@ -35,6 +39,9 @@ export default function SettingsModal({visible, onClose}) {
   const [name, setName] = useState("");
   const [nameStatus, setNameStatus] = useState(null); // {ok, text}
   const [savingName, setSavingName] = useState(false);
+  const [reviewingRequest, setReviewingRequest] = useState(null);
+  const [expandedResolvedId, setExpandedResolvedId] = useState(null);
+  const [acknowledging, setAcknowledging] = useState(null);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -84,6 +91,19 @@ export default function SettingsModal({visible, onClose}) {
       });
     }
   }, [visible, modalScale, modalOpacity, renderModal]);
+
+  const handleAcknowledge = async (requestId) => {
+    if (acknowledging) return;
+    setAcknowledging(requestId);
+    try {
+      await firestoreService.acknowledgeTypeRequest(requestId);
+      setExpandedResolvedId(null);
+    } catch (err) {
+      showAlert('Error', err?.message || 'Could not dismiss.');
+    } finally {
+      setAcknowledging(null);
+    }
+  };
 
   const providerLabel = hasPasswordProvider
     ? "Email account"
@@ -178,6 +198,95 @@ export default function SettingsModal({visible, onClose}) {
                 </Text>
                 <Text style={styles.identityProvider}>{providerLabel}</Text>
               </View>
+
+              <Text style={styles.label}>Requests</Text>
+              {incomingRequests.length === 0 && resolvedRequests.length === 0 ? (
+                <Text style={styles.emptyRequestsText}>
+                  No pending type requests or messages.
+                </Text>
+              ) : (
+                <>
+                  {incomingRequests.map((req) => (
+                    <View key={req.id} style={styles.requestRowExpandable}>
+                      <TouchableOpacity
+                        style={styles.requestRow}
+                        onPress={() => setReviewingRequest(req)}
+                        activeOpacity={0.7}
+                      >
+                        <EmojiGlyph
+                          emoji={req.icon || '📍'}
+                          size={18}
+                          textStyle={styles.requestIcon}
+                          imageStyle={styles.requestIconImage}
+                        />
+                        <View style={styles.requestContent}>
+                          <Text style={styles.requestTitle} numberOfLines={1}>
+                            "{req.label}" for {req.itineraryIcon} {req.itineraryName}
+                          </Text>
+                          <Text style={styles.requestSubtitle} numberOfLines={1}>
+                            Requested by {req.requesterName || req.requesterEmail}
+                          </Text>
+                        </View>
+                        <Feather name="chevron-right" size={16} color={colors.textMuted} />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                  {resolvedRequests.map((req) => {
+                    const isExpanded = expandedResolvedId === req.id;
+                    return (
+                      <View key={req.id} style={styles.requestRowExpandable}>
+                        <TouchableOpacity
+                          style={styles.requestRow}
+                          onPress={() => setExpandedResolvedId(isExpanded ? null : req.id)}
+                          activeOpacity={0.7}
+                        >
+                          <EmojiGlyph
+                            emoji={req.icon || '📍'}
+                            size={18}
+                            textStyle={styles.requestIcon}
+                            imageStyle={styles.requestIconImage}
+                          />
+                          <View style={styles.requestContent}>
+                            <Text style={styles.requestTitle} numberOfLines={1}>
+                              "{req.label}" for {req.itineraryIcon} {req.itineraryName}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.requestSubtitle,
+                                req.status === 'accepted' ? styles.statusOk : styles.statusError,
+                              ]}
+                            >
+                              {req.status === 'accepted' ? 'Accepted' : 'Rejected'}
+                            </Text>
+                          </View>
+                          <Feather
+                            name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                            size={16}
+                            color={colors.textMuted}
+                          />
+                        </TouchableOpacity>
+                        {isExpanded && (
+                          <View style={styles.requestExpanded}>
+                            {req.responseMessage ? (
+                              <Text style={styles.requestMessage}>{req.responseMessage}</Text>
+                            ) : (
+                              <Text style={styles.requestMessageEmpty}>No message.</Text>
+                            )}
+                            <Button
+                              label={acknowledging === req.id ? '...' : 'Got it'}
+                              variant="neutral"
+                              onPress={() => handleAcknowledge(req.id)}
+                              disabled={!!acknowledging}
+                              style={styles.requestAckButton}
+                            />
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })}
+                </>
+              )}
+              <View style={styles.divider} />
 
               <Text style={styles.label}>Appearance</Text>
               <View style={styles.themeRow}>
@@ -292,6 +401,12 @@ export default function SettingsModal({visible, onClose}) {
           </View>
         </Animated.View>
       </View>
+
+      <TypeCreateModal
+        visible={!!reviewingRequest}
+        onClose={() => setReviewingRequest(null)}
+        reviewRequest={reviewingRequest}
+      />
     </Modal>
   );
 }
@@ -366,6 +481,69 @@ const createStyles = (c) => StyleSheet.create({
     fontSize: 12,
     color: c.textSecondary,
     marginTop: 4,
+  },
+  emptyRequestsText: {
+    fontSize: 13,
+    color: c.textMuted,
+    fontStyle: "italic",
+    marginBottom: 8,
+  },
+  requestRowExpandable: {
+    borderRadius: 12,
+    marginBottom: 8,
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+    overflow: "hidden",
+  },
+  requestRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 12,
+  },
+  requestIcon: {
+    ...EMOJI_FONT,
+    fontSize: 18,
+    marginRight: 10,
+  },
+  requestIconImage: {
+    marginRight: 10,
+  },
+  requestContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+  requestTitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: c.text,
+  },
+  requestSubtitle: {
+    fontSize: 12,
+    color: c.textSecondary,
+    marginTop: 2,
+  },
+  requestExpanded: {
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    borderTopWidth: 1,
+    borderTopColor: c.border,
+    paddingTop: 10,
+  },
+  requestMessage: {
+    fontSize: 13,
+    color: c.text,
+    lineHeight: 18,
+    marginBottom: 10,
+  },
+  requestMessageEmpty: {
+    fontSize: 13,
+    color: c.textMuted,
+    fontStyle: "italic",
+    marginBottom: 10,
+  },
+  requestAckButton: {
+    alignSelf: "flex-start",
   },
   label: {
     fontSize: 14,

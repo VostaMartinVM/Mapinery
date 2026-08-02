@@ -1,13 +1,4 @@
 {
   "indexes": [],
-  "fieldOverrides": [
-    {
-      "collectionGroup": "places",
-      "fieldPath": "memberIds",
-      "indexes": [
-        {"arrayConfig": "CONTAINS", "queryScope": "COLLECTION"},
-        {"arrayConfig": "CONTAINS", "queryScope": "COLLECTION_GROUP"}
-      ]
-    }
-  ]
+  "fieldOverrides": []
 }

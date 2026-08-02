@@ -1,5 +1,5 @@
 import React, {useState} from "react";
-import {View, Text, FlatList, TouchableOpacity, Dimensions} from "react-native";
+import {View, Text, FlatList, TouchableOpacity, TextInput, Dimensions} from "react-native";
 import {PanGestureHandler, State} from 'react-native-gesture-handler';
 import {Feather, MaterialCommunityIcons} from '@expo/vector-icons';
 import {usePlaces} from "../PlaceContext";
@@ -8,8 +8,8 @@ import {useTypes} from "../TypeContext";
 import {useFilter} from "../FilterContext";
 import DraggableScrollView from "../DraggableScrollView";
 import ItineraryEditModal from "../ItineraryEditModal";
-import TypeCreateModal from "../TypeCreateModal";
 import TypeListModal from "../TypeListModal";
+import TypeCreateModal from "../TypeCreateModal";
 import ItineraryListModal from "../ItineraryListModal";
 import EmojiGlyph from "../EmojiGlyph";
 import {hexToRgba} from "../../constants/theme";
@@ -27,17 +27,33 @@ const VISITED_OPTIONS = [
 const FALLBACK_TYPE = {color: '#95A5A6', icon: '📍', label: 'Other'};
 
 export default function ItineraryMenu({onPlaceSelect, onClose}) {
-  const {places: allPlaces, updatePlace, deletePlace} = usePlaces();
+  const {
+    places: allPlaces,
+    updatePlace,
+    deletePlace,
+    isFavorite,
+    toggleFavorite,
+    isPlacePinned,
+    togglePlacePinned,
+  } = usePlaces();
   const {itineraries, currentItinerary, currentItineraryId, setCurrentItinerary, getRole} = useItineraries();
-  const {getAllTypes, toggleTypePinned} = useTypes();
-  const {selectedFilter, setSelectedFilter, visitedFilter, setVisitedFilter} = useFilter();
+  const {getAllTypes, getTypesForItineraries, toggleTypePinned} = useTypes();
+  const {selectedFilters, toggleTypeFilter, clearTypeFilters, visitedFilter, setVisitedFilter} = useFilter();
   const allTypes = getAllTypes();
   const {colors} = useTheme();
   const styles = useThemedStyles(createStyles);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showListModal, setShowListModal] = useState(false);
-  const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
   const [showTypeListModal, setShowTypeListModal] = useState(false);
+  const [requestItinerary, setRequestItinerary] = useState(null);
+  // Search rolls out at the start of every type filter row — a horizontal
+  // chip scroller doesn't scale to a large type library, so this narrows the
+  // visible chips by label instead of making users scrub for one. The query
+  // is shared across rows (so results stay consistent everywhere), but which
+  // row's button is currently expanded is tracked separately, so opening it
+  // from one row doesn't pop open a second input box in another.
+  const [typeSearchOpenIn, setTypeSearchOpenIn] = useState(null); // null | 'primary' | 'shared'
+  const [typeSearchQuery, setTypeSearchQuery] = useState("");
 
   const currentIndex = itineraries.findIndex(it => it.id === currentItineraryId);
   // Role on the current list: guests can only toggle visited state
@@ -51,30 +67,40 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
   const isAllList = !!currentItinerary?.isAll;
   const places = allPlaces.filter(place =>
     isFavoritesList
-      ? !!place.favorite
+      ? isFavorite(place.id)
       : isAllList
       ? true
       : place.itineraryId === currentItineraryId
   );
 
+  // AND semantics: with several types selected, a place must have all of
+  // them (e.g. "Nature" + "View" shows only places that are both).
   const typeFilteredPlaces =
-    selectedFilter === "all"
+    selectedFilters.length === 0
       ? places
       : places.filter((place) => {
           const placeTypes = place.types || (place.type ? [place.type] : ['other']);
-          return placeTypes.includes(selectedFilter);
+          return selectedFilters.every((f) => placeTypes.includes(f));
         });
 
   const visitedCount = typeFilteredPlaces.filter(p => p.visited).length;
   const unvisitedCount = typeFilteredPlaces.length - visitedCount;
 
-  // Pins are scoped per list: the Favorites list has its own pin state so a
-  // place pinned in its home itinerary is not automatically pinned there too.
-  const pinField = isFavoritesList ? 'favoritePinned' : 'pinned';
+  // Pinning is itinerary data (everyone sharing the itinerary should see the
+  // same pins), so it lives on the place doc itself — except in Favorites,
+  // which is never shared and aggregates places from any itinerary, so its
+  // pin order is a personal, per-user preference instead (same mechanism as
+  // itinerary/type pins).
+  const isPlacePinnedHere = (place) =>
+    isFavoritesList ? isPlacePinned(currentItineraryId, place.id) : !!place.pinned;
+  const togglePlacePinnedHere = (place) =>
+    isFavoritesList
+      ? togglePlacePinned(currentItineraryId, place.id)
+      : updatePlace(place.id, {pinned: !place.pinned});
 
-  // Display priority: pinned+favorite > pinned > favorite > rest
+  // Display priority: pinned+favorite > pinned > favorite > rest.
   const priorityScore = (place) =>
-    (place[pinField] ? 2 : 0) + (place.favorite ? 1 : 0);
+    (isPlacePinnedHere(place) ? 2 : 0) + (isFavorite(place.id) ? 1 : 0);
 
   const filteredPlaces = typeFilteredPlaces
     .filter((place) => {
@@ -85,20 +111,86 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
     .sort((a, b) => priorityScore(b) - priorityScore(a));
 
   // Type chips: pinned types first, then by how many places in this list use them
-  const typeCounts = {};
-  places.forEach((place) => {
-    const placeTypes = place.types || (place.type ? [place.type] : ['other']);
-    placeTypes.forEach((t) => {
-      typeCounts[t] = (typeCounts[t] || 0) + 1;
+  const countTypeUsage = (placeList) => {
+    const counts = {};
+    placeList.forEach((place) => {
+      const placeTypes = place.types || (place.type ? [place.type] : ['other']);
+      placeTypes.forEach((t) => {
+        counts[t] = (counts[t] || 0) + 1;
+      });
     });
-  });
-  const orderedTypes = Object.entries(allTypes)
-    .filter(([, info]) => info)
-    .sort(([keyA, infoA], [keyB, infoB]) => {
-      const pinDiff = (infoB.pinned ? 1 : 0) - (infoA.pinned ? 1 : 0);
-      if (pinDiff) return pinDiff;
-      return (typeCounts[keyB] || 0) - (typeCounts[keyA] || 0);
+    return counts;
+  };
+  const sortTypes = (typesMap, counts) =>
+    Object.entries(typesMap)
+      .filter(([, info]) => info)
+      .sort(([keyA, infoA], [keyB, infoB]) => {
+        const pinDiff = (infoB.pinned ? 1 : 0) - (infoA.pinned ? 1 : 0);
+        if (pinDiff) return pinDiff;
+        // Pinned types keep their own fixed order (same tie-break TypeListModal
+        // uses); only unpinned types are ranked by how often they're used here.
+        if (infoA.pinned && infoB.pinned) {
+          return (infoA.pinnedAt || infoA.createdAt || "").localeCompare(
+            infoB.pinnedAt || infoB.createdAt || ""
+          );
+        }
+        return (counts[keyB] || 0) - (counts[keyA] || 0);
+      });
+
+  const typeCounts = countTypeUsage(places);
+  // Favorites aggregates starred places from any itinerary (mine or shared),
+  // so its own types map (usually empty) isn't the point — but neither is
+  // the full cross-itinerary type library like the "All" list uses. Only
+  // types actually used by a currently-favorited place belong here.
+  const favoritesTypes = isFavoritesList
+    ? Object.fromEntries(Object.entries(allTypes).filter(([key]) => typeCounts[key] > 0))
+    : allTypes;
+  const orderedTypes = sortTypes(favoritesTypes, typeCounts);
+
+  const typeSearchQueryNormalized = typeSearchQuery.trim().toLowerCase();
+  const matchesTypeSearch = ([key, info]) =>
+    !typeSearchQueryNormalized ||
+    (info.label || key || "").toLowerCase().includes(typeSearchQueryNormalized);
+  const handleToggleTypeSearch = (row) => {
+    setTypeSearchOpenIn((current) => {
+      if (current === row) {
+        setTypeSearchQuery("");
+        return null;
+      }
+      return row;
     });
+  };
+
+  // On the virtual "All" list, types are itinerary-scoped but shown merged,
+  // split into what you own vs. what only exists on itineraries shared with
+  // you — a type you own always counts as "yours" even if a same-named type
+  // also happens to exist on a shared itinerary (key collision), so the two
+  // sections never show the same chip twice.
+  const ownedItineraryIds = itineraries
+    .filter((it) => getRole(it) === 'owner')
+    .map((it) => it.id);
+  const sharedItineraryIds = itineraries
+    .filter((it) => {
+      const role = getRole(it);
+      return role && role !== 'owner';
+    })
+    .map((it) => it.id);
+  const yourTypes = getTypesForItineraries(ownedItineraryIds);
+  const sharedTypesRaw = getTypesForItineraries(sharedItineraryIds);
+  const sharedTypes = Object.fromEntries(
+    Object.entries(sharedTypesRaw).filter(([key]) => !yourTypes[key])
+  );
+  const orderedYourTypes = sortTypes(yourTypes, typeCounts);
+  const orderedSharedTypes = sortTypes(sharedTypes, typeCounts);
+  const visibleYourTypes = orderedYourTypes.filter(matchesTypeSearch);
+  const visibleSharedTypes = orderedSharedTypes.filter(matchesTypeSearch);
+  const visibleTypes = orderedTypes.filter(matchesTypeSearch);
+  // Favorites always sorts first in `itineraries`, but it's an odd default
+  // target for "New Type" to pre-check — prefer a real owned itinerary.
+  const defaultOwnedItineraryId =
+    itineraries.find((it) => ownedItineraryIds.includes(it.id) && !it.isFavorites)?.id ||
+    ownedItineraryIds[0] ||
+    null;
 
   const handleGestureStateChange = (event) => {
     if (event.nativeEvent.state === State.END || event.nativeEvent.state === State.CANCELLED) {
@@ -123,14 +215,14 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
     // A place homed in the Favorites itinerary exists nowhere else, so
     // unstarring it removes it entirely instead of leaving an orphan.
     if (
-      place.favorite &&
+      isFavorite(place.id) &&
       currentItinerary?.isFavorites &&
       place.itineraryId === currentItinerary.id
     ) {
       deletePlace(place.id);
       return;
     }
-    updatePlace(place.id, {favorite: !place.favorite});
+    toggleFavorite(place.id);
   };
 
   const renderPlaceItem = ({item}) => {
@@ -196,31 +288,35 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
             </Text>
           ) : null}
         </View>
-        {!isGuest && (
-          <View style={styles.actionColumn}>
+        <View style={styles.actionColumn}>
+          {/* Favoriting is a personal flag (it never touches the shared
+              place doc), so it doesn't affect other members — guests can do
+              it too, unlike pinning below, which writes the itinerary's
+              shared pin state. */}
+          <TouchableOpacity
+            style={styles.rowToggle}
+            onPress={() => handleToggleFavorite(item)}
+            hitSlop={{top: 4, bottom: 2, left: 6, right: 6}}
+          >
+            <Text style={[styles.starIcon, isFavorite(item.id) && styles.starIconActive]}>
+              {isFavorite(item.id) ? '★' : '☆'}
+            </Text>
+          </TouchableOpacity>
+          {!isGuest && (
             <TouchableOpacity
               style={styles.rowToggle}
-              onPress={() => handleToggleFavorite(item)}
-              hitSlop={{top: 4, bottom: 2, left: 6, right: 6}}
-            >
-              <Text style={[styles.starIcon, item.favorite && styles.starIconActive]}>
-                {item.favorite ? '★' : '☆'}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.rowToggle}
-              onPress={() => updatePlace(item.id, {[pinField]: !item[pinField]})}
+              onPress={() => togglePlacePinnedHere(item)}
               hitSlop={{top: 2, bottom: 4, left: 6, right: 6}}
             >
               <MaterialCommunityIcons
                 name="pin"
                 size={20}
                 color={colors.textSecondary}
-                style={!item[pinField] && styles.pinIconInactive}
+                style={!isPlacePinnedHere(item) && styles.pinIconInactive}
               />
             </TouchableOpacity>
-          </View>
-        )}
+          )}
+        </View>
         <TouchableOpacity
           style={[styles.visitedToggle, isVisited && styles.visitedToggleActive]}
           onPress={() => handleToggleVisited(item)}
@@ -233,6 +329,44 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
           />
         </TouchableOpacity>
       </TouchableOpacity>
+    );
+  };
+
+  // Leftmost item of every type filter row: single-itinerary view, and both
+  // halves of the All view ("Your types" / "Shared with you"), so search is
+  // always reachable regardless of which itinerary or section is in view.
+  const renderTypeSearchControl = (row) => {
+    const isOpen = typeSearchOpenIn === row;
+    return (
+      <React.Fragment key={`search-${row}`}>
+        <TouchableOpacity
+          style={[styles.filterChip, styles.filterSearchToggle, isOpen && styles.filterChipActive]}
+          onPress={() => handleToggleTypeSearch(row)}
+          hitSlop={{top: 4, bottom: 4, left: 4, right: 4}}
+        >
+          <Feather name="search" size={14} color={isOpen ? colors.textOnAccent : colors.textSecondary} />
+        </TouchableOpacity>
+        {isOpen && (
+          <View style={styles.filterSearchInputWrapper}>
+            <TextInput
+              style={styles.filterSearchInput}
+              value={typeSearchQuery}
+              onChangeText={setTypeSearchQuery}
+              placeholder="Search types"
+              placeholderTextColor={colors.textMuted}
+              autoFocus
+            />
+            {typeSearchQuery.length > 0 && (
+              <TouchableOpacity
+                onPress={() => setTypeSearchQuery("")}
+                hitSlop={{top: 8, bottom: 8, left: 4, right: 8}}
+              >
+                <Feather name="x" size={13} color={colors.textMuted} />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+      </React.Fragment>
     );
   };
 
@@ -282,82 +416,206 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
       </PanGestureHandler>
 
       <View style={styles.filterContainer}>
-        <DraggableScrollView
-          contentContainerStyle={styles.filterContent}
-          style={styles.filterScrollView}
-        >
-          <TouchableOpacity
-            style={[
-              styles.filterChip,
-              selectedFilter === "all" && styles.filterChipActive,
-            ]}
-            onPress={() => setSelectedFilter("all")}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                selectedFilter === "all" && styles.filterChipTextActive,
-              ]}
+        {isAllList ? (
+          <>
+            <Text style={styles.filterSectionLabel}>Your types</Text>
+            <DraggableScrollView
+              contentContainerStyle={styles.filterContent}
+              style={styles.filterScrollView}
             >
-              All
-            </Text>
-          </TouchableOpacity>
-          {orderedTypes.map(([type, typeInfo]) => (
+              {renderTypeSearchControl('primary')}
+              <TouchableOpacity
+                style={[
+                  styles.filterChip,
+                  selectedFilters.length === 0 && styles.filterChipActive,
+                ]}
+                onPress={clearTypeFilters}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    selectedFilters.length === 0 && styles.filterChipTextActive,
+                  ]}
+                >
+                  All
+                </Text>
+              </TouchableOpacity>
+              {visibleYourTypes.map(([type, typeInfo]) => (
+                <TouchableOpacity
+                  key={type}
+                  style={[
+                    styles.filterChip,
+                    typeInfo.color && {borderColor: typeInfo.color},
+                    selectedFilters.includes(type) && styles.filterChipActive,
+                    selectedFilters.includes(type) && typeInfo.color && {backgroundColor: typeInfo.color, borderColor: typeInfo.color},
+                  ]}
+                  onPress={() => toggleTypeFilter(type)}
+                  onLongPress={() => toggleTypePinned(type)}
+                  delayLongPress={350}
+                >
+                  {typeInfo.pinned && (
+                    <MaterialCommunityIcons
+                      name="pin"
+                      size={11}
+                      color={selectedFilters.includes(type) ? colors.textOnAccent : colors.textSecondary}
+                      style={styles.filterChipPin}
+                    />
+                  )}
+                  <EmojiGlyph
+                    emoji={typeInfo.icon || '📍'}
+                    size={14}
+                    textStyle={styles.filterChipIcon}
+                    imageStyle={styles.filterChipIconImage}
+                  />
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      selectedFilters.includes(type) && styles.filterChipTextActive,
+                    ]}
+                  >
+                    {typeInfo.label || type}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+              {ownedItineraryIds.length > 0 && (
+                <TouchableOpacity
+                  style={styles.filterChip}
+                  onPress={() => setShowTypeListModal(true)}
+                >
+                  <Feather name="settings" size={13} color={colors.textSecondary} />
+                </TouchableOpacity>
+              )}
+            </DraggableScrollView>
+
+            {(orderedSharedTypes.length > 0 || typeSearchOpenIn === 'shared') && (
+              <>
+                <Text style={[styles.filterSectionLabel, styles.filterSectionLabelSecondary]}>
+                  Shared with you
+                </Text>
+                <DraggableScrollView
+                  contentContainerStyle={styles.filterContent}
+                  style={[styles.filterScrollView, styles.filterScrollViewSecondary]}
+                >
+                  {renderTypeSearchControl('shared')}
+                  {visibleSharedTypes.map(([type, typeInfo]) => (
+                    <TouchableOpacity
+                      key={type}
+                      style={[
+                        styles.filterChip,
+                        typeInfo.color && {borderColor: typeInfo.color},
+                        selectedFilters.includes(type) && styles.filterChipActive,
+                        selectedFilters.includes(type) && typeInfo.color && {backgroundColor: typeInfo.color, borderColor: typeInfo.color},
+                      ]}
+                      onPress={() => toggleTypeFilter(type)}
+                      onLongPress={() => toggleTypePinned(type)}
+                      delayLongPress={350}
+                    >
+                      {typeInfo.pinned && (
+                        <MaterialCommunityIcons
+                          name="pin"
+                          size={11}
+                          color={selectedFilters.includes(type) ? colors.textOnAccent : colors.textSecondary}
+                          style={styles.filterChipPin}
+                        />
+                      )}
+                      <EmojiGlyph
+                        emoji={typeInfo.icon || '📍'}
+                        size={14}
+                        textStyle={styles.filterChipIcon}
+                        imageStyle={styles.filterChipIconImage}
+                      />
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          selectedFilters.includes(type) && styles.filterChipTextActive,
+                        ]}
+                      >
+                        {typeInfo.label || type}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </DraggableScrollView>
+              </>
+            )}
+          </>
+        ) : (
+          <DraggableScrollView
+            contentContainerStyle={styles.filterContent}
+            style={styles.filterScrollView}
+          >
+            {renderTypeSearchControl('primary')}
             <TouchableOpacity
-              key={type}
               style={[
                 styles.filterChip,
-                typeInfo.color && {borderColor: typeInfo.color},
-                selectedFilter === type && styles.filterChipActive,
-                selectedFilter === type && typeInfo.color && {backgroundColor: typeInfo.color, borderColor: typeInfo.color},
+                selectedFilters.length === 0 && styles.filterChipActive,
               ]}
-              onPress={() => setSelectedFilter(type)}
-              onLongPress={() => toggleTypePinned(type)}
-              delayLongPress={350}
+              onPress={clearTypeFilters}
             >
-              {typeInfo.pinned && (
-                <MaterialCommunityIcons
-                  name="pin"
-                  size={11}
-                  color={selectedFilter === type ? colors.textOnAccent : colors.textSecondary}
-                  style={styles.filterChipPin}
-                />
-              )}
-              <EmojiGlyph
-                emoji={typeInfo.icon || '📍'}
-                size={14}
-                textStyle={styles.filterChipIcon}
-                imageStyle={styles.filterChipIconImage}
-              />
               <Text
                 style={[
                   styles.filterChipText,
-                  selectedFilter === type && styles.filterChipTextActive,
+                  selectedFilters.length === 0 && styles.filterChipTextActive,
                 ]}
               >
-                {typeInfo.label || type}
+                All
               </Text>
             </TouchableOpacity>
-          ))}
-          <TouchableOpacity
-            style={styles.filterChip}
-            onPress={() => setShowTypeCreateModal(true)}
-          >
-            <Feather
-              name="plus"
-              size={13}
-              color={colors.textSecondary}
-              style={styles.filterChipAddIcon}
-            />
-            <Text style={styles.filterChipText}>New Type</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.filterChip}
-            onPress={() => setShowTypeListModal(true)}
-          >
-            <Feather name="settings" size={13} color={colors.textSecondary} />
-          </TouchableOpacity>
-        </DraggableScrollView>
+            {visibleTypes.map(([type, typeInfo]) => (
+              <TouchableOpacity
+                key={type}
+                style={[
+                  styles.filterChip,
+                  typeInfo.color && {borderColor: typeInfo.color},
+                  selectedFilters.includes(type) && styles.filterChipActive,
+                  selectedFilters.includes(type) && typeInfo.color && {backgroundColor: typeInfo.color, borderColor: typeInfo.color},
+                ]}
+                onPress={() => toggleTypeFilter(type)}
+                onLongPress={() => toggleTypePinned(type)}
+                delayLongPress={350}
+              >
+                {typeInfo.pinned && (
+                  <MaterialCommunityIcons
+                    name="pin"
+                    size={11}
+                    color={selectedFilters.includes(type) ? colors.textOnAccent : colors.textSecondary}
+                    style={styles.filterChipPin}
+                  />
+                )}
+                <EmojiGlyph
+                  emoji={typeInfo.icon || '📍'}
+                  size={14}
+                  textStyle={styles.filterChipIcon}
+                  imageStyle={styles.filterChipIconImage}
+                />
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    selectedFilters.includes(type) && styles.filterChipTextActive,
+                  ]}
+                >
+                  {typeInfo.label || type}
+                </Text>
+              </TouchableOpacity>
+            ))}
+            {role === 'owner' && (
+              <TouchableOpacity
+                style={styles.filterChip}
+                onPress={() => setShowTypeListModal(true)}
+              >
+                <Feather name="settings" size={13} color={colors.textSecondary} />
+              </TouchableOpacity>
+            )}
+            {role === 'editor' && (
+              <TouchableOpacity
+                style={styles.filterChip}
+                onPress={() => setRequestItinerary(currentItinerary)}
+              >
+                <Feather name="send" size={12} color={colors.textSecondary} style={styles.filterChipAddIcon} />
+                <Text style={styles.filterChipText}>Request Type</Text>
+              </TouchableOpacity>
+            )}
+          </DraggableScrollView>
+        )}
       </View>
 
       {filteredPlaces.length === 0 ? (
@@ -371,9 +629,11 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
           <Text style={styles.emptySubtext}>
             {visitedFilter === 'visited'
               ? 'Check off places as you visit them'
-              : selectedFilter === "all"
+              : selectedFilters.length === 0
               ? "Add places from the map to your itinerary"
-              : `No ${allTypes[selectedFilter]?.label?.toLowerCase() || ''} places found`}
+              : `No places found with ${selectedFilters
+                  .map((f) => allTypes[f]?.label?.toLowerCase() || f)
+                  .join(' + ')}`}
           </Text>
         </View>
       ) : (
@@ -417,15 +677,16 @@ export default function ItineraryMenu({onPlaceSelect, onClose}) {
         onClose={() => setShowListModal(false)}
       />
 
-      <TypeCreateModal
-        visible={showTypeCreateModal}
-        onClose={() => setShowTypeCreateModal(false)}
-        onTypeCreated={(typeKey) => setSelectedFilter(typeKey)}
-      />
-
       <TypeListModal
         visible={showTypeListModal}
         onClose={() => setShowTypeListModal(false)}
+        defaultItineraryId={isAllList ? defaultOwnedItineraryId : currentItineraryId}
+      />
+
+      <TypeCreateModal
+        visible={!!requestItinerary}
+        onClose={() => setRequestItinerary(null)}
+        requestForItinerary={requestItinerary}
       />
     </View>
   );

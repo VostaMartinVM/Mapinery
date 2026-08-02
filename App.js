@@ -34,6 +34,7 @@ function AppContent() {
   const styles = useThemedStyles(createStyles);
   const {isDark} = useTheme();
   const placesContext = usePlaces();
+  const isFavoritePlace = placesContext?.isFavorite || (() => false);
   const itinerariesContext = useItineraries();
   useTypes();
 
@@ -46,13 +47,13 @@ function AppContent() {
       return allPlaces.filter((place) => place);
     }
     if (currentItinerary?.isFavorites) {
-      return allPlaces.filter((place) => place && place.favorite);
+      return allPlaces.filter((place) => place && isFavoritePlace(place.id));
     }
     if (!currentItineraryId) return [];
     return allPlaces.filter(
       (place) => place && place.itineraryId === currentItineraryId
     );
-  }, [allPlaces, currentItineraryId, currentItinerary]);
+  }, [allPlaces, currentItineraryId, currentItinerary, isFavoritePlace]);
 
   const [selectedPlace, setSelectedPlace] = useState(null);
   const [mapRegion, setMapRegion] = useState(null);

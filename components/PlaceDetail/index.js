@@ -6,11 +6,13 @@ import { usePlaces } from '../PlaceContext';
 import { useItineraries } from '../ItineraryContext';
 import { useTypes } from '../TypeContext';
 import { hexToRgba } from '../../constants/theme';
-import TypeCreateModal from '../TypeCreateModal';
 import TypeListModal from '../TypeListModal';
+import TypeCreateModal from '../TypeCreateModal';
 import Button from '../Button';
 import DraggableScrollView from '../DraggableScrollView';
 import LinkedText from '../LinkedText';
+import PlaceLinksEditor from '../PlaceLinksEditor';
+import PlaceLinksDisplay from '../PlaceLinksDisplay';
 import GooglePlaceInfo from '../GooglePlaceInfo';
 import { getPlaceDetails } from '../../utils/placesApi';
 import { useTheme, useThemedStyles } from '../ThemeContext';
@@ -22,17 +24,16 @@ export default function PlaceDetail({ place, onClose }) {
   const styles = useThemedStyles(createStyles);
   const { deletePlace, places, updatePlace } = usePlaces();
   const { itineraries, getRole } = useItineraries();
-  const { getAllTypes } = useTypes();
+  const { getTypesForItinerary } = useTypes();
   const [isEditMode, setIsEditMode] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [selectedTypes, setSelectedTypes] = useState([]);
   const [priorityType, setPriorityType] = useState(null);
-  const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
+  const [links, setLinks] = useState([]);
   const [showTypeListModal, setShowTypeListModal] = useState(false);
+  const [requestItinerary, setRequestItinerary] = useState(null);
   const [liveGoogleInfo, setLiveGoogleInfo] = useState(null);
-
-  const allTypes = getAllTypes();
 
   const googlePlaceId = place?.googlePlaceId;
 
@@ -61,12 +62,15 @@ export default function PlaceDetail({ place, onClose }) {
   if (!place) return null;
 
   const currentPlace = places.find(p => p.id === place.id) || place;
+  // Types are locked to whichever itinerary this place lives in.
+  const allTypes = getTypesForItinerary(currentPlace.itineraryId);
 
   // Guests on a shared itinerary may only toggle visited state
   const placeItinerary = itineraries.find(
     (it) => it.id === currentPlace.itineraryId
   );
-  const isGuest = getRole(placeItinerary) === 'guest';
+  const placeItineraryRole = getRole(placeItinerary);
+  const isGuest = placeItineraryRole === 'guest';
 
   const placeTypes = currentPlace.types || (currentPlace.type ? [currentPlace.type] : ['other']);
   const currentPriorityType = currentPlace.priorityType || currentPlace.type || placeTypes[0] || 'other';
@@ -103,6 +107,7 @@ export default function PlaceDetail({ place, onClose }) {
     setDescription(currentPlace.description || '');
     setSelectedTypes(currentPlace.types || (currentPlace.type ? [currentPlace.type] : ['other']));
     setPriorityType(currentPlace.priorityType || currentPlace.type || placeTypes[0] || 'other');
+    setLinks(currentPlace.links || []);
     setIsEditMode(true);
   };
 
@@ -118,6 +123,9 @@ export default function PlaceDetail({ place, onClose }) {
     if (selectedTypes.length === 0) {
       return;
     }
+    const finalLinks = links
+      .filter((link) => link.url && link.url.trim())
+      .map((link) => ({...link, label: link.label.trim(), url: link.url.trim()}));
     if (!priorityType || !selectedTypes.includes(priorityType)) {
       const finalPriorityType = selectedTypes[0] || null;
       updatePlace(currentPlace.id, {
@@ -126,6 +134,7 @@ export default function PlaceDetail({ place, onClose }) {
         types: selectedTypes,
         priorityType: finalPriorityType,
         type: finalPriorityType,
+        links: finalLinks,
       });
     } else {
       updatePlace(currentPlace.id, {
@@ -134,6 +143,7 @@ export default function PlaceDetail({ place, onClose }) {
         types: selectedTypes,
         priorityType: priorityType,
         type: priorityType,
+        links: finalLinks,
       });
     }
     setIsEditMode(false);
@@ -166,15 +176,6 @@ export default function PlaceDetail({ place, onClose }) {
 
   const handleSetPriorityType = (typeKey) => {
     setPriorityType(typeKey);
-  };
-
-  const handleTypeCreated = (typeKey) => {
-    setSelectedTypes(prev => {
-      if (!prev.includes(typeKey)) {
-        return [...prev, typeKey];
-      }
-      return prev;
-    });
   };
 
   return (
@@ -281,18 +282,22 @@ export default function PlaceDetail({ place, onClose }) {
                         </TouchableOpacity>
                       );
                     })}
-                    <TouchableOpacity
-                      style={styles.addTypeButton}
-                      onPress={() => setShowTypeCreateModal(true)}
-                    >
-                      <Text style={styles.addTypeButtonText}>+ New Type</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.manageTypeButton}
-                      onPress={() => setShowTypeListModal(true)}
-                    >
-                      <Feather name="settings" size={14} color={colors.textSecondary} />
-                    </TouchableOpacity>
+                    {placeItineraryRole === 'owner' && (
+                      <TouchableOpacity
+                        style={styles.manageTypeButton}
+                        onPress={() => setShowTypeListModal(true)}
+                      >
+                        <Feather name="settings" size={14} color={colors.textSecondary} />
+                      </TouchableOpacity>
+                    )}
+                    {placeItineraryRole === 'editor' && (
+                      <TouchableOpacity
+                        style={styles.manageTypeButton}
+                        onPress={() => setRequestItinerary(placeItinerary)}
+                      >
+                        <Feather name="send" size={13} color={colors.textSecondary} />
+                      </TouchableOpacity>
+                    )}
                   </DraggableScrollView>
                 </View>
 
@@ -307,6 +312,11 @@ export default function PlaceDetail({ place, onClose }) {
                     multiline
                     numberOfLines={6}
                   />
+                </View>
+
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Links</Text>
+                  <PlaceLinksEditor links={links} onChange={setLinks} />
                 </View>
               </>
             ) : (
@@ -346,6 +356,13 @@ export default function PlaceDetail({ place, onClose }) {
                 ) : (
                   <View style={styles.section}>
                     <Text style={styles.noDescription}>No notes added yet</Text>
+                  </View>
+                )}
+
+                {currentPlace.links?.length > 0 && (
+                  <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Links</Text>
+                    <PlaceLinksDisplay links={currentPlace.links} />
                   </View>
                 )}
 
@@ -420,15 +437,16 @@ export default function PlaceDetail({ place, onClose }) {
           </View>
         </View>
       </View>
-      <TypeCreateModal
-        visible={showTypeCreateModal}
-        onClose={() => setShowTypeCreateModal(false)}
-        onTypeCreated={handleTypeCreated}
-      />
-
       <TypeListModal
         visible={showTypeListModal}
         onClose={() => setShowTypeListModal(false)}
+        defaultItineraryId={currentPlace.itineraryId}
+      />
+
+      <TypeCreateModal
+        visible={!!requestItinerary}
+        onClose={() => setRequestItinerary(null)}
+        requestForItinerary={requestItinerary}
       />
     </>
   );

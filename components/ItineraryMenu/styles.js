@@ -1,4 +1,4 @@
-import {StyleSheet} from "react-native";
+import {StyleSheet, Platform} from "react-native";
 import {EMOJI_FONT} from "../../constants/theme";
 
 export default (c) => StyleSheet.create({
@@ -103,6 +103,25 @@ export default (c) => StyleSheet.create({
   filterScrollView: {
     flexGrow: 0,
   },
+  filterScrollViewSecondary: {
+    borderTopWidth: 1,
+    borderTopColor: c.border,
+    // Matches filterContent's paddingBottom (12) so the chip row is
+    // centered in its lane instead of sitting closer to the top.
+    paddingTop: 12,
+  },
+  filterSectionLabel: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: c.textMuted,
+    textTransform: "uppercase",
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 2,
+  },
+  filterSectionLabelSecondary: {
+    paddingTop: 8,
+  },
   filterContent: {
     paddingHorizontal: 16,
     paddingBottom: 12,
@@ -123,6 +142,30 @@ export default (c) => StyleSheet.create({
   filterChipActive: {
     borderColor: c.accent,
     backgroundColor: c.accent,
+  },
+  filterSearchToggle: {
+    paddingHorizontal: 9,
+    width: 34,
+  },
+  filterSearchInputWrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: 150,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.accent,
+    marginRight: 8,
+  },
+  filterSearchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: c.text,
+    padding: 0,
+    marginRight: 6,
+    ...Platform.select({web: {outlineStyle: "none", boxShadow: "none"}}),
   },
   filterChipIcon: {
     ...EMOJI_FONT,

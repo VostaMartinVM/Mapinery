@@ -16,7 +16,7 @@ const ItineraryContext = createContext();
 export const ALL_ITINERARIES_ID = "__all__";
 export const ALL_ITINERARY = {
   id: ALL_ITINERARIES_ID,
-  name: "All Itineraries",
+  name: "All",
   icon: "🌍",
   color: "#4C8DFF",
   isAll: true,
@@ -67,6 +67,7 @@ export const ItineraryProvider = ({children}) => {
                 const favorites = sorted.find(
                   (it) => it.isFavorites && it.ownerId === uid
                 );
+                let favoritesId = favorites?.id;
                 if (!favorites && firestoreService.isInitialized() && uid) {
                   const favoritesItinerary = {
                     id: `favorites-${uid}`,
@@ -78,18 +79,15 @@ export const ItineraryProvider = ({children}) => {
                     roles: {},
                     createdAt: new Date(0).toISOString(),
                   };
+                  favoritesId = favoritesItinerary.id;
                   firestoreService
                     .setItinerary(favoritesItinerary.id, favoritesItinerary)
                     .catch((err) => {
                       console.error("Error creating Favorites list:", err);
                     });
-                  if (!currentItineraryId) {
-                    setCurrentItineraryId(favoritesItinerary.id);
-                  }
-                } else if (!currentItineraryId && sorted.length > 0) {
-                  setCurrentItineraryId(sorted[0].id);
                 }
 
+                let defaultItineraryId = null;
                 if (!data || data.length === 0) {
                   const defaultItinerary = {
                     id: Date.now().toString(),
@@ -100,6 +98,7 @@ export const ItineraryProvider = ({children}) => {
                     roles: {},
                     createdAt: new Date().toISOString(),
                   };
+                  defaultItineraryId = defaultItinerary.id;
                   if (firestoreService.isInitialized() && uid) {
                     firestoreService
                       .setItinerary(defaultItinerary.id, defaultItinerary)
@@ -107,6 +106,18 @@ export const ItineraryProvider = ({children}) => {
                         console.error("Error creating default itinerary:", err);
                       });
                   }
+                }
+
+                // Land on a real itinerary rather than Favorites (or the
+                // virtual "All") whenever one's available — Favorites'
+                // fixed first-in-sort-order position would otherwise always
+                // win here. Only falls back to Favorites (existing or the
+                // one just created above) if there's truly nothing else yet.
+                if (!currentItineraryId) {
+                  const firstReal = sorted.find((it) => !it.isFavorites);
+                  setCurrentItineraryId(
+                    firstReal?.id || defaultItineraryId || favoritesId || sorted[0]?.id || null
+                  );
                 }
               }
 
@@ -165,8 +176,10 @@ export const ItineraryProvider = ({children}) => {
   };
 
   // If the current itinerary vanishes (deleted elsewhere, left, or the owner
-  // removed us), fall back to the first available one. The virtual "All"
-  // selection is never in the list and must survive this check.
+  // removed us), fall back to the first real one — same preference as the
+  // initial-load selection above — falling back to Favorites only if
+  // nothing else exists. The virtual "All" selection is never in the list
+  // and must survive this check.
   useEffect(() => {
     if (
       !isLoading &&
@@ -175,7 +188,8 @@ export const ItineraryProvider = ({children}) => {
       itineraries.length > 0 &&
       !itineraries.some((it) => it.id === currentItineraryId)
     ) {
-      setCurrentItineraryId(itineraries[0].id);
+      const firstReal = itineraries.find((it) => !it.isFavorites);
+      setCurrentItineraryId(firstReal ? firstReal.id : itineraries[0].id);
     }
   }, [itineraries, currentItineraryId, isLoading]);
 

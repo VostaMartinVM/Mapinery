@@ -16,11 +16,12 @@ import IconPicker from '../IconPicker';
 import { showAlert } from '../../utils/dialog';
 import { useTheme, useThemedStyles } from '../ThemeContext';
 import { BLUR_BACKDROP } from '../../constants/theme';
+import { nameValidationError } from '../../utils/validateName';
 
 // Edit the name and icon of an existing itinerary. (Sharing lives in
 // ShareModal, reached from the itinerary list.)
 export default function ItineraryEditModal({ visible, onClose, itinerary }) {
-  const { updateItinerary } = useItineraries();
+  const { itineraries, updateItinerary, getRole } = useItineraries();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [name, setName] = useState('');
@@ -76,12 +77,31 @@ export default function ItineraryEditModal({ visible, onClose, itinerary }) {
   }, [visible, itinerary]);
 
   const handleSave = () => {
-    if (!name.trim()) {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
       showAlert('Error', 'Please enter an itinerary name');
       return;
     }
+    const nameError = nameValidationError(trimmedName, 'Itinerary name');
+    if (nameError) {
+      showAlert('Error', nameError);
+      return;
+    }
+    // Only your own itineraries count as a collision — see ItineraryListModal's
+    // create-form check for why.
+    const isDuplicate = itineraries.some(
+      (it) =>
+        it.id !== itinerary.id &&
+        !it.isFavorites &&
+        getRole(it) === 'owner' &&
+        (it.name || '').trim().toLowerCase() === trimmedName.toLowerCase()
+    );
+    if (isDuplicate) {
+      showAlert('Error', 'An itinerary with this name already exists');
+      return;
+    }
     updateItinerary(itinerary.id, {
-      name: name.trim(),
+      name: trimmedName,
       icon: icon.trim() || '📋',
       color: toHex(color),
     });

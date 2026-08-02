@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { TouchableOpacity, Animated, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useItineraries } from '../ItineraryContext';
 import { useTheme, useThemedStyles } from '../ThemeContext';
@@ -45,6 +46,10 @@ export default function ItineraryButton({ onPress, menuOpen = false }) {
   const [showListModal, setShowListModal] = useState(false);
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
+  // On devices with a classic 3-button nav bar (as opposed to gesture nav),
+  // that bar sits on top of our absolutely-positioned buttons unless we push
+  // them up by its height.
+  const insets = useSafeAreaInsets();
   // The switcher hides while the bottom sheet is open — the itinerary icon
   // in the sheet header opens the same picker, so a raised copy is redundant.
   const switcherOpacity = useRef(
@@ -64,7 +69,7 @@ export default function ItineraryButton({ onPress, menuOpen = false }) {
       <TouchableOpacity
         style={[
           styles.button,
-          { bottom: 20 },
+          { bottom: 20 + insets.bottom },
           currentItinerary?.color && {
             borderColor: hexToRgba(currentItinerary.color, 0.6),
           },
@@ -75,7 +80,7 @@ export default function ItineraryButton({ onPress, menuOpen = false }) {
       </TouchableOpacity>
 
       <Animated.View
-        style={[styles.button, { bottom: SWITCHER_BOTTOM, opacity: switcherOpacity }]}
+        style={[styles.button, { bottom: SWITCHER_BOTTOM + insets.bottom, opacity: switcherOpacity }]}
         pointerEvents={menuOpen ? 'none' : 'auto'}
       >
         <TouchableOpacity

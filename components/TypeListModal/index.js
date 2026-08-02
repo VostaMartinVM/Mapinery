@@ -7,11 +7,12 @@ import {
   FlatList,
   StyleSheet,
   Animated,
+  TextInput,
+  Platform,
 } from "react-native";
-import {Feather, MaterialCommunityIcons} from "@expo/vector-icons";
+import {Feather} from "@expo/vector-icons";
 import {useTypes} from "../TypeContext";
 import {usePlaces} from "../PlaceContext";
-import {PLACE_TYPES as DEFAULT_PLACE_TYPES} from "../../constants/placeTypes";
 import Button from "../Button";
 import EmojiGlyph from "../EmojiGlyph";
 import TypeCreateModal from "../TypeCreateModal";
@@ -20,17 +21,34 @@ import {showConfirm} from "../../utils/dialog";
 import {useTheme, useThemedStyles} from "../ThemeContext";
 import {BLUR_BACKDROP, EMOJI_FONT, hexToRgba} from "../../constants/theme";
 
-// Browse/edit/delete place types. Mirrors ItineraryListModal's shape (same
-// modal dimensions and enter/exit animation) but simpler — types have no
-// sharing/current-selection concept, just a pinned flag and a key that a
-// place-count check depends on, so no multi-select delete mode either.
-export default function TypeListModal({visible, onClose}) {
-  const {getAllTypes, deleteCustomType, toggleTypePinned} = useTypes();
-  const {places} = usePlaces();
+// Browse/edit/remove your whole personal type library — every type across
+// every itinerary you own, not just whichever one this modal happened to be
+// opened from. Tapping a type expands it in place (an accordion, not a
+// separate popup) to show which itineraries it belongs to; each checkbox
+// there applies immediately. The pencil icon opens a small modal for
+// label/icon/color only, and the trash icon removes a type everywhere at
+// once. `defaultItineraryId`, if given, is just which itinerary "New Type"
+// pre-checks — it no longer scopes what's shown in the list. Pinning isn't
+// exposed here: a type can belong to several itineraries, and a pin only
+// ever means something for one specific itinerary's own filter chips, so
+// it's set from there (e.g. ItineraryMenu), not from this cross-itinerary
+// library view.
+export default function TypeListModal({visible, onClose, defaultItineraryId}) {
+  const {
+    getMyTypeLibrary,
+    getManageableItineraries,
+    setTypeItineraries,
+    addCustomType,
+    deleteCustomType,
+  } = useTypes();
+  const {places, reassignTypeToOther} = usePlaces();
   const {colors} = useTheme();
   const styles = useThemedStyles(createStyles);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editTypeKey, setEditTypeKey] = useState(null);
+  const [expandedTypeKey, setExpandedTypeKey] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
 
   const modalScale = useRef(new Animated.Value(0.8)).current;
   const modalOpacity = useRef(new Animated.Value(0)).current;
@@ -70,46 +88,60 @@ export default function TypeListModal({visible, onClose}) {
     }
   }, [visible, modalScale, modalOpacity, renderModal]);
 
-  const allTypes = getAllTypes();
+  const library = getMyTypeLibrary();
+  const manageableItineraries = getManageableItineraries();
 
-  const placeCounts = useMemo(() => {
-    const counts = {};
-    for (const place of places) {
-      const types = place.types || (place.type ? [place.type] : ["other"]);
-      for (const t of types) {
-        counts[t] = (counts[t] || 0) + 1;
-      }
-    }
-    return counts;
-  }, [places]);
+  const placeCountFor = (item) =>
+    places.filter(
+      (place) =>
+        item.itineraryIds.includes(place.itineraryId) &&
+        (place.types || (place.type ? [place.type] : ["other"])).includes(item.key)
+    ).length;
 
   const typeList = useMemo(
-    () =>
-      Object.entries(allTypes)
-        .map(([key, data]) => ({key, ...data}))
-        .sort(
-          (a, b) =>
-            (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) ||
-            (a.label || a.key).localeCompare(b.label || b.key)
-        ),
-    [allTypes]
+    () => [...library].sort((a, b) => (a.label || "").localeCompare(b.label || "")),
+    [library]
   );
 
+  const query = searchQuery.trim().toLowerCase();
+  const filteredTypeList = query
+    ? typeList.filter((t) => (t.label || t.key || "").toLowerCase().includes(query))
+    : typeList;
+
+  // Removes the type from every itinerary it's currently checked into — a
+  // real, complete delete at the library level. Unchecking it from just some
+  // of its itineraries instead is done via the expanded checklist. Either
+  // way, affected places move to the real "Other" type rather than being
+  // orphaned.
   const handleDelete = (item) => {
-    const count = placeCounts[item.key] || 0;
+    const placeCount = placeCountFor(item);
+    const itineraryCount = item.itineraryIds.length;
     showConfirm(
-      "Delete Type",
-      count > 0
-        ? `"${item.label}" is used by ${count} place${count === 1 ? "" : "s"}. Deleting it won't remove those places, but they'll lose this type. Continue?`
-        : `Delete "${item.label}"?`,
-      () => deleteCustomType(item.key),
-      {confirmText: "Delete", destructive: true}
+      "Remove Type",
+      placeCount > 0
+        ? `"${item.label}" is used in ${itineraryCount} itinerar${itineraryCount === 1 ? "y" : "ies"} by ${placeCount} place${placeCount === 1 ? "" : "s"}. Removing it deletes it everywhere and reassigns those places to "Other". Continue?`
+        : `Remove "${item.label}" from your types?`,
+      () =>
+        setTypeItineraries(item.key, item, [], item.itineraryIds, (removedItineraryId) =>
+          reassignTypeToOther(removedItineraryId, item.key)
+        ),
+      {confirmText: "Remove", destructive: true}
     );
   };
 
+  const handleToggleItinerary = (item, itineraryId) => {
+    if (item.itineraryIds.includes(itineraryId)) {
+      deleteCustomType(item.key, itineraryId).then(() =>
+        reassignTypeToOther(itineraryId, item.key)
+      );
+    } else {
+      addCustomType(item.key, {label: item.label, icon: item.icon, color: item.color}, itineraryId);
+    }
+  };
+
   const renderItem = ({item}) => {
-    const isDefault = !!DEFAULT_PLACE_TYPES[item.key];
-    const count = placeCounts[item.key] || 0;
+    const count = placeCountFor(item);
+    const isExpanded = expandedTypeKey === item.key;
     return (
       <View
         style={[
@@ -120,47 +152,38 @@ export default function TypeListModal({visible, onClose}) {
           },
         ]}
       >
-        <View
-          style={[
-            styles.iconBadge,
-            item.color && {
-              backgroundColor: hexToRgba(item.color, 0.16),
-              borderColor: hexToRgba(item.color, 0.55),
-            },
-          ]}
+        <TouchableOpacity
+          style={styles.itemHeader}
+          onPress={() => setExpandedTypeKey(isExpanded ? null : item.key)}
+          activeOpacity={0.7}
         >
-          <EmojiGlyph emoji={item.icon} size={22} textStyle={styles.icon} />
-        </View>
-        <View style={styles.itemContent}>
-          <Text style={styles.name} numberOfLines={1}>
-            {item.label || item.key}
-          </Text>
-          <Text style={styles.countLabel}>
-            {count} {count === 1 ? "place" : "places"}
-            {isDefault ? "  ·  Built-in" : ""}
-          </Text>
-        </View>
-        <View style={styles.actionColumn}>
-          <TouchableOpacity
-            style={styles.rowButton}
-            onPress={() => toggleTypePinned(item.key)}
-            hitSlop={{top: 4, bottom: 4, left: 6, right: 6}}
+          <View
+            style={[
+              styles.iconBadge,
+              item.color && {
+                backgroundColor: hexToRgba(item.color, 0.16),
+                borderColor: hexToRgba(item.color, 0.55),
+              },
+            ]}
           >
-            <MaterialCommunityIcons
-              name="pin"
-              size={15}
-              color={colors.textSecondary}
-              style={!item.pinned && styles.rowButtonInactive}
-            />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.rowButton}
-            onPress={() => setEditTypeKey(item.key)}
-            hitSlop={{top: 4, bottom: 4, left: 6, right: 6}}
-          >
-            <Feather name="edit-2" size={14} color={colors.textSecondary} />
-          </TouchableOpacity>
-          {!isDefault && (
+            <EmojiGlyph emoji={item.icon} size={22} textStyle={styles.icon} />
+          </View>
+          <View style={styles.itemContent}>
+            <Text style={styles.name} numberOfLines={1}>
+              {item.label || item.key}
+            </Text>
+            <Text style={styles.countLabel}>
+              {item.itineraryIds.length} itinerar{item.itineraryIds.length === 1 ? "y" : "ies"} · {count} {count === 1 ? "place" : "places"}
+            </Text>
+          </View>
+          <View style={styles.actionColumn}>
+            <TouchableOpacity
+              style={styles.rowButton}
+              onPress={() => setEditTypeKey(item.key)}
+              hitSlop={{top: 4, bottom: 4, left: 6, right: 6}}
+            >
+              <Feather name="edit-2" size={14} color={colors.textSecondary} />
+            </TouchableOpacity>
             <TouchableOpacity
               style={styles.rowButton}
               onPress={() => handleDelete(item)}
@@ -168,8 +191,50 @@ export default function TypeListModal({visible, onClose}) {
             >
               <Feather name="trash-2" size={14} color={colors.danger} />
             </TouchableOpacity>
-          )}
-        </View>
+            <Feather
+              name={isExpanded ? "chevron-up" : "chevron-down"}
+              size={16}
+              color={colors.textMuted}
+            />
+          </View>
+        </TouchableOpacity>
+
+        {isExpanded && (
+          <View style={styles.expandedSection}>
+            <Text style={styles.expandedHint}>Itineraries using this type</Text>
+            {manageableItineraries.length === 0 ? (
+              <Text style={styles.emptyHint}>You don't manage any itineraries yet.</Text>
+            ) : (
+              manageableItineraries.map((itinerary) => {
+                const isSelected = item.itineraryIds.includes(itinerary.id);
+                return (
+                  <TouchableOpacity
+                    key={itinerary.id}
+                    style={styles.itineraryRow}
+                    onPress={() => handleToggleItinerary(item, itinerary.id)}
+                    activeOpacity={0.7}
+                  >
+                    <Feather
+                      name={isSelected ? "check-square" : "square"}
+                      size={17}
+                      color={isSelected ? colors.accent : colors.textMuted}
+                      style={styles.itineraryCheckbox}
+                    />
+                    <EmojiGlyph
+                      emoji={itinerary.icon || "📋"}
+                      size={15}
+                      textStyle={styles.itineraryRowIcon}
+                      imageStyle={styles.itineraryRowIconImage}
+                    />
+                    <Text style={styles.itineraryRowText} numberOfLines={1}>
+                      {itinerary.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+          </View>
+        )}
       </View>
     );
   };
@@ -206,15 +271,41 @@ export default function TypeListModal({visible, onClose}) {
               </TouchableOpacity>
             </View>
 
-            <View style={styles.listWrapper}>
-              <FlatList
-                data={typeList}
-                renderItem={renderItem}
-                keyExtractor={(item) => item.key}
-                contentContainerStyle={styles.list}
-                showsVerticalScrollIndicator={false}
+            <View style={[styles.searchWrapper, searchFocused && styles.searchWrapperFocused]}>
+              <Feather name="search" size={15} color={colors.textMuted} style={styles.searchIcon} />
+              <TextInput
+                style={styles.searchInput}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setSearchFocused(false)}
+                placeholder="Search types"
+                placeholderTextColor={colors.textMuted}
               />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => setSearchQuery("")}
+                  hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+                >
+                  <Feather name="x" size={15} color={colors.textMuted} />
+                </TouchableOpacity>
+              )}
             </View>
+
+            {filteredTypeList.length === 0 ? (
+              <Text style={styles.emptySearchText}>No types match "{searchQuery}"</Text>
+            ) : (
+              <View style={styles.listWrapper}>
+                <FlatList
+                  data={filteredTypeList}
+                  renderItem={renderItem}
+                  keyExtractor={(item) => item.key}
+                  extraData={expandedTypeKey}
+                  contentContainerStyle={styles.list}
+                  showsVerticalScrollIndicator={false}
+                />
+              </View>
+            )}
 
             <View style={styles.bottomActions}>
               <Button
@@ -231,12 +322,13 @@ export default function TypeListModal({visible, onClose}) {
         <TypeCreateModal
           visible={showCreateModal}
           onClose={() => setShowCreateModal(false)}
+          itineraryIds={defaultItineraryId}
         />
 
         <TypeEditModal
           visible={!!editTypeKey}
           typeKey={editTypeKey}
-          type={editTypeKey ? allTypes[editTypeKey] : null}
+          type={editTypeKey ? typeList.find((t) => t.key === editTypeKey) : null}
           onClose={() => setEditTypeKey(null)}
         />
       </View>
@@ -292,6 +384,31 @@ const createStyles = (c) => StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
+  searchWrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: 24,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    height: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: c.border,
+    backgroundColor: c.surface,
+  },
+  searchWrapperFocused: {
+    borderColor: c.accent,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: c.text,
+    padding: 0,
+    ...Platform.select({web: {outlineStyle: "none", boxShadow: "none"}}),
+  },
   listWrapper: {
     flex: 1,
   },
@@ -299,15 +416,25 @@ const createStyles = (c) => StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 24,
   },
+  emptySearchText: {
+    fontSize: 13,
+    color: c.textMuted,
+    textAlign: "center",
+    marginTop: 24,
+    paddingHorizontal: 24,
+  },
   item: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 14,
     borderRadius: 12,
     marginBottom: 8,
     backgroundColor: c.surface,
     borderWidth: 1,
     borderColor: c.border,
+    overflow: "hidden",
+  },
+  itemHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 14,
   },
   iconBadge: {
     width: 38,
@@ -353,6 +480,48 @@ const createStyles = (c) => StyleSheet.create({
   },
   rowButtonInactive: {
     opacity: 0.3,
+  },
+  expandedSection: {
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: c.border,
+  },
+  expandedHint: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: c.textMuted,
+    textTransform: "uppercase",
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  emptyHint: {
+    fontSize: 13,
+    color: c.textMuted,
+    fontStyle: "italic",
+  },
+  itineraryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 6,
+  },
+  itineraryCheckbox: {
+    marginRight: 8,
+  },
+  itineraryRowIcon: {
+    fontSize: 14,
+    marginRight: 6,
+  },
+  // Flag emoji render as a real <Image> inside EmojiGlyph, not the <Text>
+  // that itineraryRowIcon styles — needs its own spacing to match.
+  itineraryRowIconImage: {
+    marginRight: 6,
+  },
+  itineraryRowText: {
+    flex: 1,
+    fontSize: 14,
+    color: c.text,
   },
   bottomActions: {
     flexDirection: "row",

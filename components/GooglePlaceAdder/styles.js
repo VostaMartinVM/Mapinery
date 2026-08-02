@@ -92,6 +92,10 @@ export default (c) => StyleSheet.create({
     flexDirection: 'row',
     paddingVertical: 8,
   },
+  typeContainerSecondary: {
+    borderTopWidth: 1,
+    borderTopColor: c.border,
+  },
   typeOption: {
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -211,5 +215,17 @@ export default (c) => StyleSheet.create({
   },
   tonalAccentText: {
     color: c.accent,
+  },
+  tonalSuccess: {
+    backgroundColor: c.tonalSuccessBg,
+  },
+  tonalSuccessText: {
+    color: c.success,
+  },
+  tonalNeutral: {
+    backgroundColor: c.tonalNeutralBg,
+  },
+  tonalNeutralText: {
+    color: c.textSecondary,
   },
 });

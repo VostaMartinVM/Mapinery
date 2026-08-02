@@ -1,12 +1,12 @@
 import React from "react";
 import {TouchableOpacity, StyleSheet} from "react-native";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Feather} from "@expo/vector-icons";
 import {useTheme, useThemedStyles} from "../ThemeContext";
 
 const createStyles = (c) => StyleSheet.create({
   button: {
     position: "absolute",
-    bottom: 20,
     right: 20,
     width: 50,
     height: 50,
@@ -28,10 +28,14 @@ const createStyles = (c) => StyleSheet.create({
 export default function LocationButton({onPress}) {
   const {colors} = useTheme();
   const styles = useThemedStyles(createStyles);
+  // On devices with a classic 3-button nav bar (as opposed to gesture nav),
+  // that bar sits on top of our absolutely-positioned buttons unless we push
+  // them up by its height.
+  const insets = useSafeAreaInsets();
 
   return (
     <TouchableOpacity
-      style={styles.button}
+      style={[styles.button, {bottom: 20 + insets.bottom}]}
       onPress={onPress}
       activeOpacity={0.8}
     >

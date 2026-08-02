@@ -22,24 +22,24 @@ export default function MapViewComponent({
   mapRegion,
 }) {
   const {colors, isDark} = useTheme();
-  const {places: allPlaces, selectedPlace} = usePlaces();
+  const {places: allPlaces, selectedPlace, isFavorite} = usePlaces();
   const {currentItineraryId, currentItinerary} = useItineraries();
   const {getAllTypes} = useTypes();
-  const {selectedFilter, visitedFilter} = useFilter();
+  const {selectedFilters, visitedFilter} = useFilter();
   const allTypes = getAllTypes();
 
   let places = currentItinerary?.isAll
     ? allPlaces
     : currentItinerary?.isFavorites
-    ? allPlaces.filter((place) => !!place.favorite)
+    ? allPlaces.filter((place) => isFavorite(place.id))
     : currentItineraryId
     ? allPlaces.filter((place) => place.itineraryId === currentItineraryId)
     : [];
 
-  if (selectedFilter !== "all") {
+  if (selectedFilters.length > 0) {
     places = places.filter((place) => {
       const placeTypes = place.types || (place.type ? [place.type] : ["other"]);
-      return placeTypes.includes(selectedFilter);
+      return selectedFilters.every((f) => placeTypes.includes(f));
     });
   }
 
@@ -227,9 +227,9 @@ export default function MapViewComponent({
           const placeTypes =
             place.types || (place.type ? [place.type] : ["other"]);
           const displayType =
-            selectedFilter === "all"
-              ? place.priorityType || placeTypes[0]
-              : selectedFilter;
+            selectedFilters.length === 1
+              ? selectedFilters[0]
+              : place.priorityType || placeTypes[0];
           const placeType = (displayType && allTypes[displayType]) ||
             allTypes.other || {color: "#95A5A6", icon: "📍", label: "Other"};
           const safePlaceType = placeType?.icon

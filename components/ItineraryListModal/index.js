@@ -9,6 +9,7 @@ import {
   StyleSheet,
   TextInput,
   Animated,
+  Platform,
 } from "react-native";
 import {Feather, MaterialCommunityIcons} from "@expo/vector-icons";
 import {useItineraries} from "../ItineraryContext";
@@ -18,11 +19,13 @@ import ColorPicker, {toHex} from "../ColorPicker";
 import IconPicker from "../IconPicker";
 import EmojiGlyph from "../EmojiGlyph";
 import ShareModal from "../ShareModal";
+import SharingOverviewModal from "../SharingOverviewModal";
 import ItineraryEditModal from "../ItineraryEditModal";
 import {showAlert, showConfirm} from "../../utils/dialog";
-import {ALL_ITINERARY} from "../ItineraryContext";
+import {ALL_ITINERARY, ALL_ITINERARIES_ID} from "../ItineraryContext";
 import {useTheme, useThemedStyles} from "../ThemeContext";
 import {BLUR_BACKDROP, EMOJI_FONT, hexToRgba} from "../../constants/theme";
+import {nameValidationError} from "../../utils/validateName";
 
 const DEFAULT_COLOR_RGB = {r: 76, g: 141, b: 255}; // app accent
 
@@ -37,14 +40,19 @@ export default function ItineraryListModal({visible, onClose}) {
     isItineraryPinned,
     toggleItineraryPinned,
   } = useItineraries();
-  const {places} = usePlaces();
+  const {places, isFavorite} = usePlaces();
   const {colors} = useTheme();
   const styles = useThemedStyles(createStyles);
   const [isEditMode, setIsEditMode] = useState(false);
   const [selectedItineraries, setSelectedItineraries] = useState(new Set());
   const [shareItineraryId, setShareItineraryId] = useState(null);
+  const [showSharingOverview, setShowSharingOverview] = useState(false);
   const [editItineraryId, setEditItineraryId] = useState(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [myCollapsed, setMyCollapsed] = useState(false);
+  const [sharedCollapsed, setSharedCollapsed] = useState(false);
   const [createFormData, setCreateFormData] = useState({
     name: "",
     icon: "📋",
@@ -168,12 +176,27 @@ export default function ItineraryListModal({visible, onClose}) {
   };
 
   const handleCreate = () => {
-    if (!createFormData.name.trim()) {
+    const trimmedName = createFormData.name.trim();
+    if (!trimmedName) {
       showAlert("Error", "Please enter an itinerary name");
       return;
     }
+    const nameError = nameValidationError(trimmedName, "Itinerary name");
+    if (nameError) {
+      showAlert("Error", nameError);
+      return;
+    }
+    // Only your own itineraries count as a collision — you can't rename/edit
+    // a shared one anyway, and its owner's naming is theirs to manage.
+    const isDuplicate = myItineraries.some(
+      (it) => (it.name || "").trim().toLowerCase() === trimmedName.toLowerCase()
+    );
+    if (isDuplicate) {
+      showAlert("Error", "An itinerary with this name already exists");
+      return;
+    }
     addItinerary({
-      name: createFormData.name.trim(),
+      name: trimmedName,
       icon: createFormData.icon.trim() || "📋",
       color: toHex(createFormData.color),
     });
@@ -192,13 +215,75 @@ export default function ItineraryListModal({visible, onClose}) {
     itinerary.isAll
       ? places.length
       : itinerary.isFavorites
-      ? places.filter((p) => p.favorite).length
+      ? places.filter((p) => isFavorite(p.id)).length
       : places.filter((p) => p.itineraryId === itinerary.id).length;
 
-  // The virtual All row leads the picker; it is not editable or deletable
-  const listData = isEditMode ? itineraries : [ALL_ITINERARY, ...itineraries];
+  // Favorites is personal (never shared) and always sorts first; everything
+  // else splits into itineraries you own vs. ones shared with you, each its
+  // own collapsible section. Outside edit mode, All and Favorites render as
+  // one compact row above the list instead of two full-width rows each —
+  // frees up space for the itineraries people actually came here to see. In
+  // edit mode that compact row goes away (All isn't selectable for bulk
+  // delete at all; Favorites needs its normal checkbox row to be selected).
+  const query = searchQuery.trim().toLowerCase();
+  const matchesQuery = (it) => !query || (it.name || "").toLowerCase().includes(query);
+
+  const favoritesItinerary = itineraries.find((it) => it.isFavorites) || null;
+  const showAllCard = !isEditMode && matchesQuery(ALL_ITINERARY);
+  const showFavoritesCard = !isEditMode && !!favoritesItinerary && matchesQuery(favoritesItinerary);
+  const pinnedItems = isEditMode
+    ? itineraries.filter((it) => it.isFavorites).filter(matchesQuery)
+    : [];
+  const myItineraries = itineraries.filter((it) => !it.isFavorites && getRole(it) === "owner");
+  const sharedItineraries = itineraries.filter((it) => !it.isFavorites && getRole(it) !== "owner");
+  const filteredMy = myItineraries.filter(matchesQuery);
+  const filteredShared = sharedItineraries.filter(matchesQuery);
+  // Searching always shows matches, regardless of collapsed state.
+  const myOpen = query ? true : !myCollapsed;
+  const sharedOpen = query ? true : !sharedCollapsed;
+  const showMySection = myItineraries.length > 0 && (!query || filteredMy.length > 0);
+  const showSharedSection = sharedItineraries.length > 0 && (!query || filteredShared.length > 0);
+
+  const filteredListData = [
+    ...pinnedItems,
+    ...(showMySection
+      ? [
+          {__section: true, key: "my", title: "My Itineraries", count: myItineraries.length, collapsed: !myOpen},
+          ...(myOpen ? filteredMy : []),
+        ]
+      : []),
+    ...(showSharedSection
+      ? [
+          {__section: true, key: "shared", title: "Shared with Me", count: sharedItineraries.length, collapsed: !sharedOpen},
+          ...(sharedOpen ? filteredShared : []),
+        ]
+      : []),
+  ];
+
+  const toggleSection = (key) => {
+    if (key === "my") setMyCollapsed((c) => !c);
+    else setSharedCollapsed((c) => !c);
+  };
 
   const renderItem = ({item}) => {
+    if (item.__section) {
+      return (
+        <TouchableOpacity
+          style={styles.sectionHeader}
+          onPress={() => toggleSection(item.key)}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.sectionHeaderText}>
+            {item.title} ({item.count})
+          </Text>
+          <Feather
+            name={item.collapsed ? "chevron-down" : "chevron-up"}
+            size={16}
+            color={colors.textMuted}
+          />
+        </TouchableOpacity>
+      );
+    }
     const isCurrent = item.id === currentItineraryId;
     const isSelected = selectedItineraries.has(item.id);
     const count = placeCount(item);
@@ -352,12 +437,23 @@ export default function ItineraryListModal({visible, onClose}) {
               <Text style={styles.title}>
                 {showCreateForm ? "Create New Itinerary" : "Itineraries"}
               </Text>
-              <TouchableOpacity
-                onPress={showCreateForm ? handleCancelCreate : onClose}
-                style={styles.closeButton}
-              >
-                <Feather name="x" size={22} color={colors.text} />
-              </TouchableOpacity>
+              <View style={styles.headerActions}>
+                {!showCreateForm && !isEditMode && (
+                  <TouchableOpacity
+                    onPress={() => setShowSharingOverview(true)}
+                    style={styles.closeButton}
+                    hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+                  >
+                    <Feather name="users" size={19} color={colors.textSecondary} />
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  onPress={showCreateForm ? handleCancelCreate : onClose}
+                  style={styles.closeButton}
+                >
+                  <Feather name="x" size={22} color={colors.text} />
+                </TouchableOpacity>
+              </View>
             </View>
 
             {showCreateForm ? (
@@ -415,14 +511,94 @@ export default function ItineraryListModal({visible, onClose}) {
               </View>
             ) : (
               <>
-                <View style={styles.listWrapper}>
-                  <FlatList
-                    data={listData}
-                    renderItem={renderItem}
-                    keyExtractor={(item) => item.id}
-                    contentContainerStyle={styles.list}
-                    showsVerticalScrollIndicator={false}
+                <View style={[styles.searchWrapper, searchFocused && styles.searchWrapperFocused]}>
+                  <Feather name="search" size={15} color={colors.textMuted} style={styles.searchIcon} />
+                  <TextInput
+                    style={styles.searchInput}
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    onFocus={() => setSearchFocused(true)}
+                    onBlur={() => setSearchFocused(false)}
+                    placeholder="Search itineraries"
+                    placeholderTextColor={colors.textMuted}
                   />
+                  {searchQuery.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => setSearchQuery("")}
+                      hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+                    >
+                      <Feather name="x" size={15} color={colors.textMuted} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {(showAllCard || showFavoritesCard) && (
+                  <View style={styles.topRow}>
+                    {showAllCard && (
+                      <TouchableOpacity
+                        style={[
+                          styles.topCard,
+                          {borderColor: hexToRgba(ALL_ITINERARY.color, 0.45)},
+                          currentItineraryId === ALL_ITINERARIES_ID && {
+                            backgroundColor: hexToRgba(ALL_ITINERARY.color, 0.22),
+                            borderColor: ALL_ITINERARY.color,
+                          },
+                        ]}
+                        onPress={() => handleSelect(ALL_ITINERARY)}
+                        activeOpacity={0.7}
+                      >
+                        <EmojiGlyph emoji={ALL_ITINERARY.icon} size={18} textStyle={styles.topCardIcon} />
+                        <Text
+                          style={[
+                            styles.topCardText,
+                            currentItineraryId === ALL_ITINERARIES_ID && {color: ALL_ITINERARY.color},
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {ALL_ITINERARY.name}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    {showFavoritesCard && (
+                      <TouchableOpacity
+                        style={[
+                          styles.topCard,
+                          favoritesItinerary.color && {borderColor: hexToRgba(favoritesItinerary.color, 0.45)},
+                          currentItineraryId === favoritesItinerary.id && favoritesItinerary.color && {
+                            backgroundColor: hexToRgba(favoritesItinerary.color, 0.22),
+                            borderColor: favoritesItinerary.color,
+                          },
+                        ]}
+                        onPress={() => handleSelect(favoritesItinerary)}
+                        activeOpacity={0.7}
+                      >
+                        <EmojiGlyph emoji={favoritesItinerary.icon} size={18} textStyle={styles.topCardIcon} />
+                        <Text
+                          style={[
+                            styles.topCardText,
+                            currentItineraryId === favoritesItinerary.id && {color: favoritesItinerary.color},
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {favoritesItinerary.name}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
+
+                <View style={styles.listWrapper}>
+                  {query && filteredListData.length === 0 ? (
+                    <Text style={styles.emptySearchText}>No itineraries match "{searchQuery}"</Text>
+                  ) : (
+                    <FlatList
+                      data={filteredListData}
+                      renderItem={renderItem}
+                      keyExtractor={(item) => (item.__section ? `section-${item.key}` : item.id)}
+                      contentContainerStyle={styles.list}
+                      showsVerticalScrollIndicator={false}
+                    />
+                  )}
                 </View>
 
                 <View style={styles.bottomActions}>
@@ -471,6 +647,11 @@ export default function ItineraryListModal({visible, onClose}) {
           visible={!!shareItineraryId}
           itineraryId={shareItineraryId}
           onClose={() => setShareItineraryId(null)}
+        />
+
+        <SharingOverviewModal
+          visible={showSharingOverview}
+          onClose={() => setShowSharingOverview(false)}
         />
 
         <ItineraryEditModal
@@ -526,11 +707,43 @@ const createStyles = (c) => StyleSheet.create({
     fontWeight: "bold",
     color: c.text,
   },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
   closeButton: {
     width: 32,
     height: 32,
     justifyContent: "center",
     alignItems: "center",
+  },
+  searchWrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: 24,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    height: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: c.border,
+    backgroundColor: c.surface,
+  },
+  searchWrapperFocused: {
+    borderColor: c.accent,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: c.text,
+    padding: 0,
+    // The wrapper's border color change highlights focus instead — suppress
+    // the browser's own rectangular outline, which would otherwise draw
+    // around just the input, not the whole pill.
+    ...Platform.select({web: {outlineStyle: "none", boxShadow: "none"}}),
   },
   listWrapper: {
     flex: 1,
@@ -538,6 +751,54 @@ const createStyles = (c) => StyleSheet.create({
   list: {
     paddingVertical: 8,
     paddingHorizontal: 24,
+  },
+  emptySearchText: {
+    fontSize: 13,
+    color: c.textMuted,
+    textAlign: "center",
+    marginTop: 24,
+    paddingHorizontal: 24,
+  },
+  topRow: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 24,
+    marginBottom: 12,
+  },
+  topCard: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+  },
+  topCardIcon: {
+    ...EMOJI_FONT,
+    fontSize: 16,
+    marginRight: 6,
+  },
+  topCardText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: c.text,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  sectionHeaderText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: c.textSecondary,
+    textTransform: "uppercase",
   },
   item: {
     flexDirection: "row",

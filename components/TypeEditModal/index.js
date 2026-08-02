@@ -14,14 +14,20 @@ import IconPicker from '../IconPicker';
 import { showAlert } from '../../utils/dialog';
 import { useTheme, useThemedStyles } from '../ThemeContext';
 import { BLUR_BACKDROP } from '../../constants/theme';
+import { sanitizeTypeKey } from '../../utils/typeKey';
+import { nameValidationError } from '../../utils/validateName';
 
 const DEFAULT_RGB = { r: 255, g: 107, b: 107 };
 
-// Edit an existing type's label/icon/color. The key (e.g. "restaurant")
-// isn't editable here — renaming it would mean migrating every place that
-// references it, so only the display label changes.
+// Edit an existing type's label/icon/color only — which itineraries it
+// belongs to is managed separately (tap the type itself in Manage Types to
+// expand its itinerary checklist in place) so this stays a quick, focused
+// edit. The key (e.g. "restaurant") isn't editable here — renaming it would
+// mean migrating every place that references it, so only the display label
+// changes. Saving pushes the new label/icon/color to every itinerary this
+// type currently belongs to, so it stays visually consistent everywhere.
 export default function TypeEditModal({ visible, onClose, typeKey, type }) {
-  const { updateCustomType } = useTypes();
+  const { getMyTypeLibrary, updateCustomType } = useTypes();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [label, setLabel] = useState('');
@@ -36,16 +42,32 @@ export default function TypeEditModal({ visible, onClose, typeKey, type }) {
     }
   }, [visible, type]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!label.trim()) {
       showAlert('Error', 'Please enter a type name');
       return;
     }
-    updateCustomType(typeKey, {
+    const nameError = nameValidationError(label, 'Type name');
+    if (nameError) {
+      showAlert('Error', nameError);
+      return;
+    }
+    // Same collision rule as creating a type: block renaming to a name that
+    // would auto-generate another type's key, so two library rows can't end
+    // up displaying the same name with different keys/icons/colors.
+    const renamedKey = sanitizeTypeKey(label);
+    if (renamedKey !== typeKey && getMyTypeLibrary().some((t) => t.key === renamedKey)) {
+      showAlert('Error', 'A type with this name already exists');
+      return;
+    }
+    const newData = {
       label: label.trim(),
       icon: icon.trim() || '📍',
       color: toHex(rgb),
-    });
+    };
+    const itineraryIds =
+      getMyTypeLibrary().find((t) => t.key === typeKey)?.itineraryIds || [];
+    await Promise.all(itineraryIds.map((id) => updateCustomType(typeKey, newData, id)));
     onClose();
   };
 
@@ -68,7 +90,7 @@ export default function TypeEditModal({ visible, onClose, typeKey, type }) {
               style={styles.input}
               value={label}
               onChangeText={setLabel}
-              placeholder="Enter type name (e.g., Museum, Park)"
+              placeholder="Enter type name"
               placeholderTextColor={colors.textMuted}
             />
 

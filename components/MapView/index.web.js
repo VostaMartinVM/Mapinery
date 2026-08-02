@@ -37,30 +37,30 @@ export default function MapViewWeb({
   mapRegion,
 }) {
   const {colors, isDark} = useTheme();
-  const {places: allPlaces, selectedPlace} = usePlaces();
+  const {places: allPlaces, selectedPlace, isFavorite} = usePlaces();
   const {currentItineraryId, currentItinerary} = useItineraries();
   const {getAllTypes} = useTypes();
-  const {selectedFilter, visitedFilter} = useFilter();
+  const {selectedFilters, visitedFilter} = useFilter();
   const allTypes = getAllTypes();
 
   let places = currentItinerary?.isAll
     ? allPlaces
     : currentItinerary?.isFavorites
-    ? allPlaces.filter((place) => !!place.favorite)
-    : currentItineraryId
-    ? allPlaces.filter((place) => place.itineraryId === currentItineraryId)
-    : [];
+      ? allPlaces.filter((place) => isFavorite(place.id))
+      : currentItineraryId
+        ? allPlaces.filter((place) => place.itineraryId === currentItineraryId)
+        : [];
 
-  if (selectedFilter !== "all") {
+  if (selectedFilters.length > 0) {
     places = places.filter((place) => {
       const placeTypes = place.types || (place.type ? [place.type] : ["other"]);
-      return placeTypes.includes(selectedFilter);
+      return selectedFilters.every((f) => placeTypes.includes(f));
     });
   }
 
   if (visitedFilter !== "all") {
     places = places.filter((place) =>
-      visitedFilter === "visited" ? !!place.visited : !place.visited
+      visitedFilter === "visited" ? !!place.visited : !place.visited,
     );
   }
 
@@ -230,13 +230,18 @@ export default function MapViewWeb({
 
   // Helper function to create a circular marker icon as SVG data URL,
   // matching the native markers and the cluster badges.
-  const createMarkerIcon = useCallback((color, icon, isSelected = false, isVisited = false) => {
-    const fillColor = isVisited ? colors.visitedFill : color;
-    const ringColor = isSelected ? colors.gold : isVisited ? colors.visitedBorder : "#FFFFFF";
-    const borderWidth = isSelected ? 2.5 : 1.5;
-    const size = 30;
+  const createMarkerIcon = useCallback(
+    (color, icon, isSelected = false, isVisited = false) => {
+      const fillColor = isVisited ? colors.visitedFill : color;
+      const ringColor = isSelected
+        ? colors.gold
+        : isVisited
+          ? colors.visitedBorder
+          : "#FFFFFF";
+      const borderWidth = isSelected ? 2.5 : 1.5;
+      const size = 30;
 
-    const svg = `
+      const svg = `
       <svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
         <g opacity="${isVisited ? 0.8 : 1}">
           <circle cx="${size / 2}" cy="${size / 2}" r="${
@@ -254,34 +259,41 @@ export default function MapViewWeb({
       </svg>
     `;
 
-    const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
-      svg,
-    )}`;
+      const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
+        svg,
+      )}`;
 
-    // Create icon object - Google Maps API should be loaded when this is called
-    // since we only render markers when isLoaded is true
-    if (typeof window !== "undefined" && window.google && window.google.maps) {
-      return {
-        url: iconUrl,
-        scaledSize: new window.google.maps.Size(size, size),
-        anchor: new window.google.maps.Point(size / 2, size / 2),
-      };
-    }
+      // Create icon object - Google Maps API should be loaded when this is called
+      // since we only render markers when isLoaded is true
+      if (
+        typeof window !== "undefined" &&
+        window.google &&
+        window.google.maps
+      ) {
+        return {
+          url: iconUrl,
+          scaledSize: new window.google.maps.Size(size, size),
+          anchor: new window.google.maps.Point(size / 2, size / 2),
+        };
+      }
 
-    // Fallback - should not happen since we check isLoaded before rendering
-    return iconUrl;
-  }, [colors]);
+      // Fallback - should not happen since we check isLoaded before rendering
+      return iconUrl;
+    },
+    [colors],
+  );
 
   // Helper function to create cluster icon (matching native version)
-  const createClusterIcon = useCallback((count) => {
-    const displayCount = count > 99 ? "99+" : count.toString();
-    const size = 30;
-    const borderWidth = 1.5;
-    const backgroundColor = colors.accent;
-    const borderColor = "#FFFFFF";
-    const textColor = "#FFFFFF";
+  const createClusterIcon = useCallback(
+    (count) => {
+      const displayCount = count > 99 ? "99+" : count.toString();
+      const size = 30;
+      const borderWidth = 1.5;
+      const backgroundColor = colors.accent;
+      const borderColor = "#FFFFFF";
+      const textColor = "#FFFFFF";
 
-    const svg = `
+      const svg = `
       <svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <filter id="shadow-${count}" x="-50%" y="-50%" width="200%" height="200%">
@@ -312,21 +324,27 @@ export default function MapViewWeb({
       </svg>
     `;
 
-    const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
-      svg,
-    )}`;
+      const iconUrl = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
+        svg,
+      )}`;
 
-    // Create icon object for cluster
-    if (typeof window !== "undefined" && window.google && window.google.maps) {
-      return {
-        url: iconUrl,
-        scaledSize: new window.google.maps.Size(size, size),
-        anchor: new window.google.maps.Point(size / 2, size / 2),
-      };
-    }
+      // Create icon object for cluster
+      if (
+        typeof window !== "undefined" &&
+        window.google &&
+        window.google.maps
+      ) {
+        return {
+          url: iconUrl,
+          scaledSize: new window.google.maps.Size(size, size),
+          anchor: new window.google.maps.Point(size / 2, size / 2),
+        };
+      }
 
-    return iconUrl;
-  }, [colors]);
+      return iconUrl;
+    },
+    [colors],
+  );
 
   // Setup clustering - matching native version
   useEffect(() => {
@@ -350,9 +368,9 @@ export default function MapViewWeb({
     const markers = validPlaces.map((place) => {
       const placeTypes = place.types || (place.type ? [place.type] : ["other"]);
       const displayType =
-        selectedFilter === "all"
-          ? place.priorityType || placeTypes[0]
-          : selectedFilter;
+        selectedFilters.length === 1
+          ? selectedFilters[0]
+          : place.priorityType || placeTypes[0];
       const placeType = (displayType && allTypes[displayType]) ||
         allTypes.other || {color: "#95A5A6", icon: "📍"};
       const isSelected = selectedPlace?.id === place.id;
@@ -417,7 +435,7 @@ export default function MapViewWeb({
   }, [
     isLoaded,
     validPlaces,
-    selectedFilter,
+    selectedFilters,
     selectedPlace,
     allTypes,
     createMarkerIcon,
@@ -484,6 +502,17 @@ export default function MapViewWeb({
           rotateControl: false,
           scaleControl: false,
           clickableIcons: true, // Enable POI clicks so we can intercept them and show our add-to-itinerary dialogue
+          // Mercator projection isn't defined past ~85° latitude, so without
+          // this the map would happily let you drag/zoom into blank white
+          // space above the north pole or below the south pole. The bounds
+          // clamp north/south to that limit but leave west/east absurdly
+          // wide (many world-widths) so longitude is effectively
+          // unrestricted — the map can still zoom out past a single world
+          // width and wrap, showing repeated copies on the left/right.
+          restriction: {
+            latLngBounds: {north: 85, south: -85, west: -100000, east: 100000},
+            strictBounds: true,
+          },
         }}
       >
         {userLocation && (

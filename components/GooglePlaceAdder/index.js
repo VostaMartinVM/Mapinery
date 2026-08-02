@@ -13,11 +13,12 @@ import { showAlert } from '../../utils/dialog';
 import { usePlaces } from '../PlaceContext';
 import { useItineraries } from '../ItineraryContext';
 import { useTypes } from '../TypeContext';
-import TypeCreateModal from '../TypeCreateModal';
 import TypeListModal from '../TypeListModal';
+import TypeCreateModal from '../TypeCreateModal';
 import Button from '../Button';
 import DraggableScrollView from '../DraggableScrollView';
 import EmojiGlyph from '../EmojiGlyph';
+import PlaceLinksEditor from '../PlaceLinksEditor';
 import {useTheme, useThemedStyles} from '../ThemeContext';
 import createStyles from './styles';
 
@@ -31,8 +32,8 @@ const prettifyGoogleType = (type) =>
 export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
   const {colors} = useTheme();
   const styles = useThemedStyles(createStyles);
-  const [showTypeCreateModal, setShowTypeCreateModal] = useState(false);
   const [showTypeListModal, setShowTypeListModal] = useState(false);
+  const [requestItinerary, setRequestItinerary] = useState(null);
   const [isAdding, setIsAdding] = useState(false);
   // Info view first (like tapping a place in Google Maps); the add form
   // only opens after pressing "Add to Itinerary".
@@ -42,11 +43,12 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
     description: '',
     types: [],
     priorityType: null,
+    visited: false,
+    links: [],
   });
-  const { addPlace } = usePlaces();
+  const { addPlace, setFavorite } = usePlaces();
   const { currentItineraryId, itineraries, getRole } = useItineraries();
-  const { getAllTypes } = useTypes();
-  const allTypes = getAllTypes();
+  const { getTypesForItinerary, getTypesForItineraries } = useTypes();
   // Guests can't add places to a shared itinerary, so those aren't targets
   const addableItineraries = itineraries.filter((it) => getRole(it) !== 'guest');
   const defaultSelection = () =>
@@ -58,6 +60,28 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
     );
   // Target itineraries for the new place; the current one is preselected
   const [selectedItineraryIds, setSelectedItineraryIds] = useState(defaultSelection);
+  // Types are itinerary-scoped, so this is the union of every currently
+  // selected target itinerary's types (a place can be added to several) —
+  // only used to resolve the priority-type label below, since the picker
+  // itself shows one itinerary's types at a time (see activeTypeItineraryId).
+  const allTypes = getTypesForItineraries(Array.from(selectedItineraryIds));
+  // Which itinerary's types are currently shown to pick from; defaults to
+  // the itinerary you were viewing when you opened this sheet, falling
+  // back to whichever target itinerary is first.
+  const [activeTypeItineraryId, setActiveTypeItineraryId] = useState(null);
+  useEffect(() => {
+    setActiveTypeItineraryId((prev) => {
+      if (prev && selectedItineraryIds.has(prev)) return prev;
+      if (currentItineraryId && selectedItineraryIds.has(currentItineraryId)) {
+        return currentItineraryId;
+      }
+      return Array.from(selectedItineraryIds)[0] || null;
+    });
+  }, [selectedItineraryIds, currentItineraryId]);
+  // Manage Types is owner-only now; editors get a "request a type" chip in
+  // its place instead.
+  const activeItinerary = itineraries.find((it) => it.id === activeTypeItineraryId) || null;
+  const activeRole = getRole(activeItinerary);
 
   // Reset the form when a different place is selected while the sheet is open
   useEffect(() => {
@@ -66,6 +90,8 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
       description: '',
       types: [],
       priorityType: null,
+      visited: false,
+      links: [],
     });
     setIsAddingMode(false);
     setSelectedItineraryIds(defaultSelection());
@@ -139,6 +165,10 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
       types: formData.types,
       priorityType: formData.priorityType || formData.types[0],
       type: formData.priorityType || formData.types[0], // For backward compatibility
+      visited: formData.visited,
+      links: formData.links
+        .filter((link) => link.url && link.url.trim())
+        .map((link) => ({...link, label: link.label.trim(), url: link.url.trim()})),
       // Only the place id is stored; Google details are fetched live when needed
       googlePlaceId: googlePlace.place_id,
     };
@@ -149,14 +179,13 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
       let firstAdded = null;
       for (const [index, target] of targets.entries()) {
         const added = await addPlace(
-          {
-            ...basePlace,
-            id: `${Date.now()}-${index}`,
-            // A place homed in Favorites is starred so the virtual list shows it
-            ...(target.isFavorites && { favorite: true }),
-          },
+          { ...basePlace, id: `${Date.now()}-${index}` },
           target.id
         );
+        // A place homed in Favorites is starred so the virtual list shows it
+        if (target.isFavorites) {
+          await setFavorite(added.id, true);
+        }
         if (!firstAdded) firstAdded = added;
       }
       if (firstAdded && onAdd) {
@@ -266,6 +295,18 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
             </View>
 
             <View style={styles.section}>
+              <TouchableOpacity
+                style={[styles.tonalButton, formData.visited ? styles.tonalSuccess : styles.tonalNeutral]}
+                onPress={() => setFormData({ ...formData, visited: !formData.visited })}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.tonalButtonText, formData.visited ? styles.tonalSuccessText : styles.tonalNeutralText]}>
+                  {formData.visited ? '✓ Already Visited' : 'Mark as Already Visited'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.section}>
               <Text style={styles.sectionTitle}>Add to Itineraries</Text>
               <DraggableScrollView contentContainerStyle={styles.typeContainer}>
                 {(() => {
@@ -319,50 +360,86 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Types (select multiple, hold to set priority)</Text>
               <DraggableScrollView contentContainerStyle={styles.typeContainer}>
-                {Object.entries(allTypes).map(([type, typeInfo]) => {
-                  if (!typeInfo) return null;
-                  const isSelected = formData.types && formData.types.includes(type);
-                  const isPriority = formData.priorityType === type;
+                {Array.from(selectedItineraryIds).map((id) => {
+                  const itinerary = itineraries.find((it) => it.id === id);
+                  if (!itinerary) return null;
+                  const isActive = activeTypeItineraryId === id;
                   return (
                     <TouchableOpacity
-                      key={type}
+                      key={id}
                       style={[
                         styles.typeOption,
-                        typeInfo.color && { borderColor: typeInfo.color },
-                        isSelected && typeInfo.color && { backgroundColor: typeInfo.color, opacity: 0.8 },
-                        isPriority && styles.priorityType,
+                        itinerary.color && { borderColor: itinerary.color },
+                        isActive && styles.itineraryChipSelected,
                       ]}
-                      onPress={() => handleToggleType(type)}
-                      onLongPress={() => {
-                        if (isSelected) {
-                          handleSetPriorityType(type);
-                        }
-                      }}
+                      onPress={() => setActiveTypeItineraryId(id)}
                     >
                       <EmojiGlyph
-                        emoji={typeInfo?.icon || '📍'}
+                        emoji={itinerary.icon || '📋'}
                         size={16}
                         textStyle={styles.typeOptionIcon}
                         imageStyle={styles.typeOptionIconImage}
                       />
-                      <Text style={styles.typeOptionText}>{typeInfo?.label || type}</Text>
-                      {isPriority && isSelected && <Text style={styles.priorityBadge}>★</Text>}
+                      <Text style={styles.typeOptionText}>{itinerary.name}</Text>
                     </TouchableOpacity>
                   );
                 })}
-                <TouchableOpacity
-                  style={styles.addTypeButton}
-                  onPress={() => setShowTypeCreateModal(true)}
-                >
-                  <Text style={styles.addTypeButtonText}>+ New Type</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.manageTypeButton}
-                  onPress={() => setShowTypeListModal(true)}
-                >
-                  <Feather name="settings" size={14} color={colors.textSecondary} />
-                </TouchableOpacity>
               </DraggableScrollView>
+
+              {activeTypeItineraryId && (
+                <DraggableScrollView
+                  contentContainerStyle={styles.typeContainer}
+                  style={styles.typeContainerSecondary}
+                >
+                  {Object.entries(getTypesForItinerary(activeTypeItineraryId)).map(([type, typeInfo]) => {
+                    if (!typeInfo) return null;
+                    const isSelected = formData.types && formData.types.includes(type);
+                    const isPriority = formData.priorityType === type;
+                    return (
+                      <TouchableOpacity
+                        key={type}
+                        style={[
+                          styles.typeOption,
+                          typeInfo.color && { borderColor: typeInfo.color },
+                          isSelected && typeInfo.color && { backgroundColor: typeInfo.color, opacity: 0.8 },
+                          isPriority && styles.priorityType,
+                        ]}
+                        onPress={() => handleToggleType(type)}
+                        onLongPress={() => {
+                          if (isSelected) {
+                            handleSetPriorityType(type);
+                          }
+                        }}
+                      >
+                        <EmojiGlyph
+                          emoji={typeInfo?.icon || '📍'}
+                          size={16}
+                          textStyle={styles.typeOptionIcon}
+                          imageStyle={styles.typeOptionIconImage}
+                        />
+                        <Text style={styles.typeOptionText}>{typeInfo?.label || type}</Text>
+                        {isPriority && isSelected && <Text style={styles.priorityBadge}>★</Text>}
+                      </TouchableOpacity>
+                    );
+                  })}
+                  {activeRole === 'owner' && (
+                    <TouchableOpacity
+                      style={styles.manageTypeButton}
+                      onPress={() => setShowTypeListModal(true)}
+                    >
+                      <Feather name="settings" size={14} color={colors.textSecondary} />
+                    </TouchableOpacity>
+                  )}
+                  {activeRole === 'editor' && (
+                    <TouchableOpacity
+                      style={styles.manageTypeButton}
+                      onPress={() => setRequestItinerary(activeItinerary)}
+                    >
+                      <Feather name="send" size={13} color={colors.textSecondary} />
+                    </TouchableOpacity>
+                  )}
+                </DraggableScrollView>
+              )}
               {formData.priorityType && formData.types.includes(formData.priorityType) && (
                 <Text style={styles.priorityHint}>
                   Priority: {allTypes[formData.priorityType]?.label || formData.priorityType}
@@ -380,6 +457,14 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
                 placeholderTextColor={colors.textMuted}
                 multiline
                 numberOfLines={4}
+              />
+            </View>
+
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Links</Text>
+              <PlaceLinksEditor
+                links={formData.links}
+                onChange={(links) => setFormData({ ...formData, links })}
               />
             </View>
           </ScrollView>
@@ -401,20 +486,16 @@ export default function GooglePlaceAdder({ googlePlace, onClose, onAdd }) {
           />
         </View>
       </View>
-      <TypeCreateModal
-        visible={showTypeCreateModal}
-        onClose={() => setShowTypeCreateModal(false)}
-        onTypeCreated={(typeKey) => {
-          if (!formData.types.includes(typeKey)) {
-            handleToggleType(typeKey);
-          }
-          setShowTypeCreateModal(false);
-        }}
-      />
-
       <TypeListModal
         visible={showTypeListModal}
         onClose={() => setShowTypeListModal(false)}
+        defaultItineraryId={activeTypeItineraryId}
+      />
+
+      <TypeCreateModal
+        visible={!!requestItinerary}
+        onClose={() => setRequestItinerary(null)}
+        requestForItinerary={requestItinerary}
       />
     </>
   );

@@ -1,5 +1,6 @@
 import React from "react";
 import {View, Text, TouchableOpacity, StyleSheet} from "react-native";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useFilter} from "../FilterContext";
 import {useThemedStyles} from "../ThemeContext";
 import {BLUR_BACKDROP} from "../../constants/theme";
@@ -15,9 +16,16 @@ const OPTIONS = [
 export default function VisitedFilterBar() {
   const {visitedFilter, setVisitedFilter} = useFilter();
   const styles = useThemedStyles(createStyles);
+  // On devices with a classic 3-button nav bar (as opposed to gesture nav),
+  // that bar sits on top of this absolutely-positioned bar unless we push it
+  // up by its height.
+  const insets = useSafeAreaInsets();
 
   return (
-    <View style={styles.wrapper} pointerEvents="box-none">
+    <View
+      style={[styles.wrapper, {bottom: 25 + insets.bottom}]}
+      pointerEvents="box-none"
+    >
       <View style={styles.bar}>
         {OPTIONS.map((option) => {
           const isActive = visitedFilter === option.key;
@@ -41,7 +49,6 @@ export default function VisitedFilterBar() {
 const createStyles = (c) => StyleSheet.create({
   wrapper: {
     position: "absolute",
-    bottom: 25,
     left: 80,
     right: 80,
     alignItems: "center",

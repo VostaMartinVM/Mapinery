@@ -11,15 +11,26 @@ export const useFilter = () => {
 };
 
 // visitedFilter: 'unvisited' (default) | 'visited' | 'all'
+// selectedFilters: type keys currently selected, ANDed together — a place
+// must have every selected type to match. Empty array means no type filter
+// ("All").
 export const FilterProvider = ({ children }) => {
-  const [selectedFilter, setSelectedFilter] = useState('all');
+  const [selectedFilters, setSelectedFilters] = useState([]);
   const [visitedFilter, setVisitedFilter] = useState('unvisited');
+
+  const toggleTypeFilter = (key) => {
+    setSelectedFilters((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+  const clearTypeFilters = () => setSelectedFilters([]);
 
   return (
     <FilterContext.Provider
       value={{
-        selectedFilter,
-        setSelectedFilter,
+        selectedFilters,
+        toggleTypeFilter,
+        clearTypeFilters,
         visitedFilter,
         setVisitedFilter,
       }}

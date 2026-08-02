@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore, collection, collectionGroup, doc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, query, where, orderBy, writeBatch, updateDoc, arrayUnion, arrayRemove, deleteField } from 'firebase/firestore';
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, query, where, orderBy, writeBatch, updateDoc, arrayUnion, arrayRemove, deleteField } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || "",
@@ -184,9 +184,9 @@ export const firestoreService = {
 
   // ---- Shared itinerary model ----
   // Itineraries are top-level docs (itineraries/{id}) with ownerId, memberIds
-  // and roles; their places live in itineraries/{id}/places/{placeId}, each
-  // carrying a denormalized copy of memberIds so a single collectionGroup
-  // query returns every place the signed-in user can see.
+  // and roles; their places live in itineraries/{id}/places/{placeId}. Rules
+  // prove read access straight off the parent itinerary's memberIds, so
+  // callers subscribe per-itinerary rather than through one fan-in query.
 
   subscribeToMyItineraries(callback) {
     if (!this.isInitialized()) {
@@ -211,22 +211,13 @@ export const firestoreService = {
     });
   },
 
-  subscribeToMyPlaces(callback) {
+  subscribeToItineraryPlaces(itineraryId, callback) {
     if (!this.isInitialized()) {
       console.warn('Firebase is not initialized. Real-time updates will not work.');
       callback([]);
       return () => {};
     }
-    const uid = getScopeUid();
-    if (!uid) {
-      callback([]);
-      return () => {};
-    }
-    const q = query(
-      collectionGroup(db, 'places'),
-      where('memberIds', 'array-contains', uid)
-    );
-    return onSnapshot(q, (snap) => {
+    return onSnapshot(collection(db, 'itineraries', itineraryId, 'places'), (snap) => {
       callback(snap.docs.map((d) => ({id: d.id, ...d.data()})));
     }, (error) => {
       console.error('Error subscribing to places:', error);
@@ -243,8 +234,47 @@ export const firestoreService = {
     return {id: itineraryId, ...data};
   },
 
-  // Deleting an itinerary also deletes its places subcollection (Firestore
-  // doesn't cascade deletes on its own).
+  // ---- Itinerary types (subcollection) ----
+  // itineraries/{id}/types/{typeKey}, one doc per type — same shape and
+  // per-itinerary subscription pattern as places above.
+
+  subscribeToItineraryTypes(itineraryId, callback) {
+    if (!this.isInitialized()) {
+      console.warn('Firebase is not initialized. Real-time updates will not work.');
+      callback([]);
+      return () => {};
+    }
+    return onSnapshot(collection(db, 'itineraries', itineraryId, 'types'), (snap) => {
+      callback(snap.docs.map((d) => ({id: d.id, ...d.data()})));
+    }, (error) => {
+      console.error('Error subscribing to types:', error);
+      callback([]);
+    });
+  },
+
+  async setItineraryType(itineraryId, typeKey, data) {
+    if (!this.isInitialized()) {
+      throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
+    }
+    await setDoc(doc(db, 'itineraries', itineraryId, 'types', typeKey), removeUndefined(data));
+  },
+
+  async updateItineraryType(itineraryId, typeKey, updates) {
+    if (!this.isInitialized()) {
+      throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
+    }
+    await updateDoc(doc(db, 'itineraries', itineraryId, 'types', typeKey), removeUndefined(updates));
+  },
+
+  async deleteItineraryType(itineraryId, typeKey) {
+    if (!this.isInitialized()) {
+      throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
+    }
+    await deleteDoc(doc(db, 'itineraries', itineraryId, 'types', typeKey));
+  },
+
+  // Deleting an itinerary also deletes its places and types subcollections
+  // (Firestore doesn't cascade deletes on its own).
   async deleteItineraryCascade(itineraryId) {
     if (!this.isInitialized()) {
       throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
@@ -256,7 +286,78 @@ export const firestoreService = {
       docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
       await batch.commit();
     }
+    const typesSnap = await getDocs(collection(db, 'itineraries', itineraryId, 'types'));
+    const typeDocs = typesSnap.docs;
+    for (let i = 0; i < typeDocs.length; i += 400) {
+      const batch = writeBatch(db);
+      typeDocs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
     await deleteDoc(doc(db, 'itineraries', itineraryId));
+  },
+
+  // Duplicate a shared itinerary into a real, independent copy owned by
+  // newOwnerUid — a deep copy of its types and places, batched the same way
+  // deleteItineraryCascade batches deletes. Read access to the source's
+  // places/types is already covered by the itinerary membership the
+  // duplicator already has; write access to the new itinerary/places/types
+  // is covered by the normal owner-create rules once ownerId/memberIds point
+  // at newOwnerUid.
+  async duplicateItinerary(sourceItinerary, newOwnerUid) {
+    if (!this.isInitialized()) {
+      throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
+    }
+    const newId = Date.now().toString();
+    const newItinerary = removeUndefined({
+      id: newId,
+      name: `${sourceItinerary.name || 'Itinerary'} (Copy)`,
+      icon: sourceItinerary.icon || '📋',
+      color: sourceItinerary.color,
+      ownerId: newOwnerUid,
+      memberIds: [newOwnerUid],
+      roles: {},
+      createdAt: new Date().toISOString(),
+    });
+    await setDoc(doc(db, 'itineraries', newId), newItinerary);
+
+    const typesSnap = await getDocs(collection(db, 'itineraries', sourceItinerary.id, 'types'));
+    const typeDocs = typesSnap.docs;
+    for (let i = 0; i < typeDocs.length; i += 400) {
+      const batch = writeBatch(db);
+      typeDocs.slice(i, i + 400).forEach((d) => {
+        const newTypeRef = doc(db, 'itineraries', newId, 'types', d.id);
+        batch.set(newTypeRef, d.data());
+      });
+      await batch.commit();
+    }
+
+    const placesSnap = await getDocs(collection(db, 'itineraries', sourceItinerary.id, 'places'));
+    const docs = placesSnap.docs;
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = writeBatch(db);
+      docs.slice(i, i + 400).forEach((d) => {
+        const place = d.data();
+        const newPlaceRef = doc(db, 'itineraries', newId, 'places', d.id);
+        batch.set(newPlaceRef, removeUndefined({
+          id: d.id,
+          name: place.name,
+          description: place.description,
+          latitude: place.latitude,
+          longitude: place.longitude,
+          types: place.types || (place.type ? [place.type] : ['other']),
+          priorityType: place.priorityType,
+          visited: place.visited,
+          pinned: place.pinned,
+          links: place.links,
+          googlePlaceId: place.googlePlaceId,
+          itineraryId: newId,
+          createdAt: place.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }));
+      });
+      await batch.commit();
+    }
+    return newItinerary;
   },
 
   async setPlace(itineraryId, placeId, data) {
@@ -273,29 +374,6 @@ export const firestoreService = {
       throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
     }
     await deleteDoc(doc(db, 'itineraries', itineraryId, 'places', placeId));
-  },
-
-  // When membership changes, the denormalized memberIds on every place of
-  // that itinerary must be updated to match. A user who just LEFT can no
-  // longer list the places plainly (rules prove list queries against the
-  // parent's member list), but may still query the docs that carry their own
-  // uid in the stale memberIds — pass staleUid in that case.
-  async fanOutMemberIds(itineraryId, memberIds, staleUid = null) {
-    if (!this.isInitialized()) {
-      throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
-    }
-    const placesRef = collection(db, 'itineraries', itineraryId, 'places');
-    const placesSnap = await getDocs(
-      staleUid
-        ? query(placesRef, where('memberIds', 'array-contains', staleUid))
-        : placesRef
-    );
-    const docs = placesSnap.docs;
-    for (let i = 0; i < docs.length; i += 400) {
-      const batch = writeBatch(db);
-      docs.slice(i, i + 400).forEach((d) => batch.set(d.ref, {memberIds}, {merge: true}));
-      await batch.commit();
-    }
   },
 
   // ---- Sharing ----
@@ -365,8 +443,8 @@ export const firestoreService = {
     await deleteDoc(doc(db, 'invites', inviteId));
   },
 
-  // Accept: add myself to the itinerary (rules validate against the invite),
-  // fan my membership out to its places, then clear the invite.
+  // Accept: add myself to the itinerary (rules validate against the
+  // invite), then clear the invite.
   async acceptInvite(invite) {
     if (!this.isInitialized()) {
       throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
@@ -379,8 +457,6 @@ export const firestoreService = {
       [`memberEmails.${uid}`]: invite.email,
       updatedAt: new Date().toISOString(),
     });
-    const snap = await getDoc(itineraryRef);
-    await this.fanOutMemberIds(invite.itineraryId, snap.data()?.memberIds || []);
     await deleteDoc(doc(db, 'invites', invite.id));
   },
 
@@ -390,14 +466,12 @@ export const firestoreService = {
       throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
     }
     const uid = getScopeUid();
-    const newMemberIds = (itinerary.memberIds || []).filter((m) => m !== uid);
     await updateDoc(doc(db, 'itineraries', itinerary.id), {
       memberIds: arrayRemove(uid),
       [`roles.${uid}`]: deleteField(),
       [`memberEmails.${uid}`]: deleteField(),
       updatedAt: new Date().toISOString(),
     });
-    await this.fanOutMemberIds(itinerary.id, newMemberIds, uid);
   },
 
   // Owner removes a member
@@ -405,14 +479,126 @@ export const firestoreService = {
     if (!this.isInitialized()) {
       throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
     }
-    const newMemberIds = (itinerary.memberIds || []).filter((m) => m !== memberUid);
     await updateDoc(doc(db, 'itineraries', itinerary.id), {
       memberIds: arrayRemove(memberUid),
       [`roles.${memberUid}`]: deleteField(),
       [`memberEmails.${memberUid}`]: deleteField(),
       updatedAt: new Date().toISOString(),
     });
-    await this.fanOutMemberIds(itinerary.id, newMemberIds);
+  },
+
+  // ---- Type requests ----
+  // An editor asks the itinerary owner to add a type, since only the owner
+  // can write an itinerary's types directly. Doc id "<itineraryId>_<uid>"
+  // mirrors invites — same anti-spoofing trick, and caps one open request
+  // per editor per itinerary (a second request while one is pending just
+  // overwrites it).
+
+  // Requests are capped per requester per day, tracked in the requester's
+  // own prefs — a good-faith, client-enforced limit against accidental spam
+  // (repeatedly requesting/getting-rejected/re-requesting), not a
+  // tamper-proof one; a modified client could reset its own counter, same
+  // trust model as every other doc under this user's own prefs.
+  TYPE_REQUEST_DAILY_LIMIT: 5,
+
+  async getTypeRequestUsageToday() {
+    const today = new Date().toISOString().slice(0, 10);
+    if (!this.isInitialized()) return {count: 0, date: today, limit: this.TYPE_REQUEST_DAILY_LIMIT};
+    const usage = await this.getDocument('prefs', 'typeRequestUsage');
+    const count = usage?.date === today ? (usage.count || 0) : 0;
+    return {count, date: today, limit: this.TYPE_REQUEST_DAILY_LIMIT};
+  },
+
+  async createTypeRequest(itinerary, typeData, requesterEmail, requesterName) {
+    if (!this.isInitialized()) {
+      throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
+    }
+    const {count, date} = await this.getTypeRequestUsageToday();
+    if (count >= this.TYPE_REQUEST_DAILY_LIMIT) {
+      throw new Error(
+        `You've reached today's limit of ${this.TYPE_REQUEST_DAILY_LIMIT} type requests. Try again tomorrow.`
+      );
+    }
+    const uid = getScopeUid();
+    const requestId = `${itinerary.id}_${uid}`;
+    await setDoc(doc(db, 'typeRequests', requestId), removeUndefined({
+      itineraryId: itinerary.id,
+      itineraryName: itinerary.name || '',
+      itineraryIcon: itinerary.icon || '',
+      ownerId: itinerary.ownerId,
+      requesterUid: uid,
+      requesterEmail: requesterEmail || '',
+      requesterName: requesterName || '',
+      label: typeData.label,
+      icon: typeData.icon,
+      color: typeData.color,
+      status: 'pending',
+      responseMessage: null,
+      acknowledged: false,
+      createdAt: new Date().toISOString(),
+    }));
+    await this.setDocument('prefs', 'typeRequestUsage', {date, count: count + 1});
+    return requestId;
+  },
+
+  // Requests waiting on me as an itinerary owner
+  subscribeToIncomingTypeRequests(callback) {
+    const uid = getScopeUid();
+    if (!this.isInitialized() || !uid) {
+      callback([]);
+      return () => {};
+    }
+    const q = query(
+      collection(db, 'typeRequests'),
+      where('ownerId', '==', uid),
+      where('status', '==', 'pending')
+    );
+    return onSnapshot(q, (snap) => {
+      callback(snap.docs.map((d) => ({id: d.id, ...d.data()})));
+    }, (error) => {
+      console.error('Error subscribing to incoming type requests:', error);
+      callback([]);
+    });
+  },
+
+  // Requests I sent as an editor, resolved but not yet acknowledged by me
+  subscribeToMyResolvedTypeRequests(callback) {
+    const uid = getScopeUid();
+    if (!this.isInitialized() || !uid) {
+      callback([]);
+      return () => {};
+    }
+    const q = query(
+      collection(db, 'typeRequests'),
+      where('requesterUid', '==', uid),
+      where('acknowledged', '==', false)
+    );
+    return onSnapshot(q, (snap) => {
+      callback(
+        snap.docs
+          .map((d) => ({id: d.id, ...d.data()}))
+          .filter((r) => r.status !== 'pending')
+      );
+    }, (error) => {
+      console.error('Error subscribing to my type requests:', error);
+      callback([]);
+    });
+  },
+
+  async resolveTypeRequest(requestId, status, responseMessage) {
+    if (!this.isInitialized()) {
+      throw new Error('Firebase is not initialized. Please configure Firebase in your .env file.');
+    }
+    await updateDoc(doc(db, 'typeRequests', requestId), removeUndefined({
+      status,
+      responseMessage: responseMessage || null,
+      respondedAt: new Date().toISOString(),
+    }));
+  },
+
+  async acknowledgeTypeRequest(requestId) {
+    if (!this.isInitialized()) return;
+    await deleteDoc(doc(db, 'typeRequests', requestId));
   },
 
   subscribeToDocument(collectionName, docId, callback) {

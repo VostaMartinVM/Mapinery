@@ -11,8 +11,11 @@ import {
 } from "react-native";
 import {Feather} from "@expo/vector-icons";
 import {useItineraries} from "../ItineraryContext";
+import {usePlaces} from "../PlaceContext";
+import {useTypes} from "../TypeContext";
 import {useAuth} from "../AuthContext";
 import firestoreService from "../../utils/firebase";
+import {showConfirm} from "../../utils/dialog";
 import Button from "../Button";
 import EmojiGlyph from "../EmojiGlyph";
 import {useTheme, useThemedStyles} from "../ThemeContext";
@@ -25,6 +28,8 @@ const ROLE_LABELS = {editor: "Editor", guest: "Guest"};
 // shows your role and lets you leave. Same dimensions as ItineraryListModal.
 export default function ShareModal({visible, onClose, itineraryId}) {
   const {itineraries, getRole} = useItineraries();
+  const {places, isFavorite} = usePlaces();
+  const {getTypesForItinerary, addCustomType} = useTypes();
   const {user} = useAuth();
   const {colors} = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -38,6 +43,7 @@ export default function ShareModal({visible, onClose, itineraryId}) {
   const [inviteRole, setInviteRole] = useState("editor");
   const [pendingInvites, setPendingInvites] = useState([]);
   const [status, setStatus] = useState(null); // {ok, text}
+  const [duplicating, setDuplicating] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Same overlay/scale animation as ItineraryListModal
@@ -133,6 +139,19 @@ export default function ShareModal({visible, onClose, itineraryId}) {
     }
   };
 
+  // Removing someone revokes their read access to this itinerary — any of
+  // its places they'd favorited will disappear from their own Favorites too
+  // (their client cleans up the now-dangling favorite the next time it
+  // loads; there's no way to warn them in advance, so warn here instead).
+  const confirmRemoveMember = (member) => {
+    showConfirm(
+      "Remove Member",
+      `Remove ${member.email}? They'll lose access to this itinerary, and any of its places they've favorited will disappear from their Favorites.`,
+      () => handleRemoveMember(member.uid),
+      {confirmText: "Remove", destructive: true}
+    );
+  };
+
   const handleRemoveMember = async (memberUid) => {
     if (busy) return;
     setBusy(true);
@@ -146,16 +165,98 @@ export default function ShareModal({visible, onClose, itineraryId}) {
     }
   };
 
+  // Places you'd favorited here would otherwise vanish from your Favorites
+  // the moment you lose read access to this itinerary (favoriting is just a
+  // personal flag pointing at the shared place, not a copy of it). So
+  // before actually leaving — while still a member and still able to read
+  // this itinerary's places/types — clone each of your favorited places
+  // into your own Favorites itinerary as a real, independent place (same id,
+  // so the existing favorite flag keeps pointing at something valid), and
+  // copy over whatever types those places used so they keep their real
+  // icon/color instead of falling back to "Other".
+  const cloneFavoritesIntoOwnList = async () => {
+    const uid = user?.uid;
+    if (!uid) return;
+    const favoritesId = `favorites-${uid}`;
+    const favoritesItinerary = itineraries.find((it) => it.id === favoritesId);
+    if (!favoritesItinerary) return;
+
+    const myFavoritedPlaces = places.filter(
+      (p) => p.itineraryId === itinerary.id && isFavorite(p.id)
+    );
+    if (myFavoritedPlaces.length === 0) return;
+
+    const itineraryTypes = getTypesForItinerary(itinerary.id);
+    const neededKeys = new Set();
+    myFavoritedPlaces.forEach((p) => {
+      (p.types || (p.type ? [p.type] : ["other"])).forEach((k) => neededKeys.add(k));
+    });
+    await Promise.all(
+      [...neededKeys]
+        .filter((k) => itineraryTypes[k])
+        .map((k) =>
+          addCustomType(
+            k,
+            {
+              label: itineraryTypes[k].label,
+              icon: itineraryTypes[k].icon,
+              color: itineraryTypes[k].color,
+            },
+            favoritesId
+          )
+        )
+    );
+
+    await Promise.all(
+      myFavoritedPlaces.map((p) =>
+        firestoreService.setPlace(favoritesId, p.id, {
+          id: p.id,
+          name: p.name,
+          description: p.description,
+          latitude: p.latitude,
+          longitude: p.longitude,
+          types: p.types || (p.type ? [p.type] : ["other"]),
+          priorityType: p.priorityType,
+          visited: p.visited,
+          links: p.links,
+          googlePlaceId: p.googlePlaceId,
+          itineraryId: favoritesId,
+          memberIds: favoritesItinerary.memberIds || [uid],
+          createdAt: p.createdAt || new Date().toISOString(),
+        })
+      )
+    );
+  };
+
   const handleLeave = async () => {
     if (busy) return;
     setBusy(true);
     try {
+      await cloneFavoritesIntoOwnList();
       await firestoreService.leaveItinerary(itinerary);
       onClose();
     } catch (err) {
       setStatus({ok: false, text: err?.message || "Could not leave."});
     } finally {
       setBusy(false);
+    }
+  };
+
+  // A real, independent copy — its own types map and places, not a
+  // reference to this one. Available to guests too (unlike Leave, which is
+  // available to any non-owner already), since duplicating doesn't require
+  // any write access to the original, only read access every member has.
+  const handleDuplicate = async () => {
+    if (duplicating) return;
+    setDuplicating(true);
+    setStatus(null);
+    try {
+      await firestoreService.duplicateItinerary(itinerary, user?.uid);
+      setStatus({ok: true, text: `Duplicated as "${itinerary.name} (Copy)" in your own itineraries.`});
+    } catch (err) {
+      setStatus({ok: false, text: err?.message || "Could not duplicate."});
+    } finally {
+      setDuplicating(false);
     }
   };
 
@@ -201,10 +302,17 @@ export default function ShareModal({visible, onClose, itineraryId}) {
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.itineraryLine} numberOfLines={1}>
-              <EmojiGlyph emoji={itinerary.icon} size={16} textStyle={styles.itineraryLine} />{" "}
-              {itinerary.name}
-            </Text>
+            <View style={styles.itineraryRow}>
+              <EmojiGlyph
+                emoji={itinerary.icon}
+                size={16}
+                textStyle={styles.itineraryIcon}
+                imageStyle={styles.itineraryIconImage}
+              />
+              <Text style={styles.itineraryLine} numberOfLines={1}>
+                {itinerary.name}
+              </Text>
+            </View>
 
             <ScrollView
               style={styles.content}
@@ -272,7 +380,7 @@ export default function ShareModal({visible, onClose, itineraryId}) {
                           </Text>
                           <Text style={styles.memberRole}>{m.role}</Text>
                           <TouchableOpacity
-                            onPress={() => handleRemoveMember(m.uid)}
+                            onPress={() => confirmRemoveMember(m)}
                             hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
                           >
                             <Feather name="x" size={16} color={colors.danger} />
@@ -312,10 +420,17 @@ export default function ShareModal({visible, onClose, itineraryId}) {
                       : " You can add and edit places, but not delete the list."}
                   </Text>
                   <Button
+                    label={duplicating ? "Duplicating..." : "Duplicate to My Itineraries"}
+                    variant="neutral"
+                    onPress={handleDuplicate}
+                    disabled={duplicating || busy}
+                    style={styles.duplicateButton}
+                  />
+                  <Button
                     label={busy ? "..." : "Leave Itinerary"}
                     variant="danger"
                     onPress={handleLeave}
-                    disabled={busy}
+                    disabled={busy || duplicating}
                   />
                 </>
               )}
@@ -387,12 +502,26 @@ const createStyles = (c) => StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  itineraryLine: {
-    ...EMOJI_FONT,
-    fontSize: 16,
-    color: c.textSecondary,
+  itineraryRow: {
+    flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: 24,
     marginBottom: 12,
+  },
+  itineraryIcon: {
+    ...EMOJI_FONT,
+    fontSize: 16,
+    marginRight: 10,
+  },
+  // Flag emoji render as a real <Image> inside EmojiGlyph, not the <Text>
+  // that itineraryIcon styles — needs its own spacing to match.
+  itineraryIconImage: {
+    marginRight: 10,
+  },
+  itineraryLine: {
+    fontSize: 16,
+    color: c.textSecondary,
+    flexShrink: 1,
   },
   content: {
     flex: 1,
@@ -481,6 +610,9 @@ const createStyles = (c) => StyleSheet.create({
     color: c.textSecondary,
     lineHeight: 20,
     marginBottom: 16,
+  },
+  duplicateButton: {
+    marginBottom: 10,
   },
   statusText: {
     fontSize: 13,
